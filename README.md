@@ -149,6 +149,39 @@ is back to the "set up for the first time" state. It leaves Python and the `cryp
 package installed. Run `uninstall.py` from the downloaded folder, not from inside
 `C:\ProgramData\UsbKeyLogin`, because that folder is deleted.
 
+## Verifying the files
+
+These are the files that ask for administrator rights, or that Windows asks you to approve as
+administrator. Before you run them, you can check that your copy matches the ones published here.
+In PowerShell, from the folder you extracted the ZIP into:
+
+```
+Get-FileHash tools\setup_tool.py, tools\uninstall.py, tools\usbkey.py, src\register.reg, src\Unregister.reg -Algorithm SHA256
+```
+
+The SHA-256 hashes of the files in the **Download ZIP** archive are:
+
+| File | SHA-256 |
+| --- | --- |
+| `tools/setup_tool.py` | `063a526214b5c7fee8b9275b202509075177137daf9a6182527720d11c906b73` |
+| `tools/uninstall.py` | `f22531ecfbd50bd8083eef8b00e3521009aa5f088c8ac5689eb1ba146bef7e8d` |
+| `tools/usbkey.py` | `adf3eb32fa568a2cc15cd1ef5072860d975f81a4fd6f1fe64ffe96bfe5688fdc` |
+| `src/register.reg` | `f098e8c259ed11f2c2ec36f3062b20f29a875f844952748a7cbb7791b0cd6458` |
+| `src/Unregister.reg` | `66b1b047377e5a44b9c24ba2e63b82db526237167571b60cadbb1fff6b3db6b1` |
+
+What this does and does not tell you:
+
+- It shows that your download is unchanged: not corrupted, and not swapped by a mirror or a
+  repackaged copy.
+- It does **not** protect against changes made in this repository itself, because the hashes are
+  stored next to the files. If you want to be sure, read the scripts. They are short.
+- The hashes are for the ZIP download. If you clone with Git on Windows, line-ending conversion
+  can change the hashes without changing what the files do.
+- The DLL is not listed: a build is not byte-for-byte reproducible. Build it yourself from the
+  source here.
+- These values are refreshed whenever one of those files changes. If a hash does not match,
+  check that your copy is the latest download first.
+
 ## Security model and limits
 
 - **Whoever has the computer plus an attached enrolled drive can sign in as you.** Treat the drive
@@ -185,6 +218,8 @@ package installed. Run `uninstall.py` from the downloaded folder, not from insid
   if both are registered. If you change the GUID, change it in `src\guid.cpp`,
   `src\register.reg`, `src\Unregister.reg` and `tools\uninstall.py`.
 - The drive key is not tied to a specific drive, so a copy of the file works on any drive.
+- The data folder path `C:\ProgramData\UsbKeyLogin` is built into the DLL, so a Windows
+  installation that is not on drive `C:` is not supported.
 - Windows 11 x64 only. Tested in a virtual machine and on one laptop.
 
 ## Credits and license
