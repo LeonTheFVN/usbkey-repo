@@ -1,0 +1,30 @@
+# Build output
+x64/
+Debug/
+Release/
+*.dll
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.tlog
+*.log
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+SampleV2.*/
+
+# Keys, secrets and local state: never commit these
+unlock.key
+*.key
+*.blob
+secret.blob
+account.txt
+log.txt
+
+# Python
+__pycache__/
+*.pyc
