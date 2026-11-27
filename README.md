@@ -8,21 +8,146 @@ instead of typing.
 > This is a hobby project, built by adapting Microsoft's sample credential provider. It has not
 > been reviewed or audited by anyone. It runs inside Windows' logon process, so a bug can break
 > or lock you out of sign-in. It is **not** a security product. Try it in a virtual machine with
-> a throwaway account before you put it on a real machine, and make sure you have another way
-> to sign in and a restore point first.
+> a throwaway account before you put it on a real machine.
+
+> **Before you install**
+> - Keep a way in that doesn't depend on this project: a **second administrator account** with a
+>   password you know, and a restore point (or a virtual machine snapshot).
+> - Run every command that touches `C:\ProgramData` or `C:\Windows\System32` from an
+>   **administrator** Command Prompt. If you create `C:\ProgramData\UsbKeyLogin` from a normal
+>   prompt, its permissions will be too loose. The setup tool below does this for you.
+> - **If you change your Windows password, run the USB Key Tool's option 2 straight away.**
+>   Otherwise the tile keeps submitting the old password, and repeated wrong attempts can trigger
+>   your account's lockout policy.
+> - The drive scan runs while the lock screen loads. A sleeping or failing drive can make the
+>   lock screen slow to appear.
+> - There is no prebuilt DLL on purpose: this code runs inside the Windows logon process, so
+>   build it yourself from source.
 
 ## What it does
 
 - A **credential provider** (a DLL loaded by the Windows lock screen) adds a "USB Key Login" tile.
-- `usbkey.py` **enrolls** drives. Each drive gets its own random 256-bit key, saved as
-  `unlock.key` in the drive's root folder. Your account password is encrypted with AES-256-GCM
-  under that key and stored on the computer as `C:\ProgramData\UsbKeyLogin\keys\<name>.blob`.
+- The **USB Key Tool** (`tools/usbkey.py`) enrolls drives. Each drive gets its own random 256-bit
+  key, saved as `unlock.key` in the drive's root folder. Your account password is encrypted with
+  AES-256-GCM under that key and stored on the computer as
+  `C:\ProgramData\UsbKeyLogin\keys\<name>.blob`.
 - At the lock screen, the DLL scans attached drives for `unlock.key` files and tries each one
   against each stored blob. On a match it fills in the password, makes the tile the default and
   asks Windows to sign in. In my testing Windows still waited for a click on **Sign in**.
 - **Revoking** a drive deletes its blob, so its `unlock.key` no longer opens anything. Other
   drives are unaffected.
 - The normal **Password** sign-in option always stays available next to the tile.
+
+## What's in the repository
+
+| Path | What it is |
+| --- | --- |
+| `src\` | The Visual Studio project for the credential provider DLL |
+| `tools\setup_tool.py` | One-run setup: installs the tool, locks its folder, makes the shortcut, and can build and install the DLL for you |
+| `tools\usbkey.py` | The USB Key Tool (menu for enrolling, updating and revoking drives) |
+| `tools\uninstall.py` | Puts the computer back to the state before the first setup |
+
+## Quick start (recommended)
+
+1. **Install Python 3** from <https://www.python.org/downloads/>. In the installer, tick
+   **"Add python.exe to PATH"** before you click Install.
+2. **Install Visual Studio Community** (free) from <https://visualstudio.microsoft.com/>. This is
+   the full Visual Studio, not Visual Studio Code. In its installer, tick the workload
+   **Desktop development with C++**.
+3. **Get the code.** Click the green **Code** button on this page, then **Download ZIP**.
+   Right-click the ZIP, choose **Extract All**, and extract it to a new folder such as
+   `C:\usbkey`.
+4. **Run the setup.** Double-click `tools\setup_tool.py` (or run `python tools\setup_tool.py`
+   in a Command Prompt) and click Yes on the administrator prompt. It will:
+   - install the `cryptography` Python package if it is missing,
+   - copy the tool to `C:\ProgramData\UsbKeyLogin\UsbKeyTool` and limit that folder to
+     administrators and SYSTEM,
+   - ask where to put a shortcut. Press **Enter** for the Start menu, or type a folder path
+     such as your Desktop folder.
+5. **Choose how to install the lock-screen part.**
+   - **a (automatic):** after you type `yes`, it finds Visual Studio (or asks you to point to
+     it), builds the DLL, copies it into `C:\Windows\System32`, registers it, and offers to lock
+     the screen so it can confirm that the new login option loaded.
+   - **m (manual):** it prints the steps that are still missing; see "Manual setup" below.
+6. **Enroll a drive.** Press the Windows key, type `USB Key`, open **USB Key Tool**, choose
+   **1** and follow the prompts.
+7. Lock the screen (Win + L) with the drive attached. The tile says `Stick check: OK` and fills
+   in your password. Click **Sign in**.
+
+If you rebuild the DLL later, restart the computer before copying the new build over the old one,
+because the lock screen keeps the old DLL loaded.
+
+## The USB Key Tool
+
+The tool handles your password, so it is **administrator protected**:
+
+- Its files live in `C:\ProgramData\UsbKeyLogin`, which only administrators and SYSTEM can
+  change or read.
+- The shortcut the setup creates is set to **Run as administrator**. Searching for "USB Key" in
+  Windows and opening it starts the tool as administrator straight away.
+- If you instead open `usbkey.py` directly from a folder, the menu appears, but without
+  administrator rights it cannot reach the protected folder. Choosing any option makes it fail
+  and close again. Use the shortcut, or start it from an administrator Command Prompt.
+
+Options:
+
+1. Enroll a drive (creates its key and stores the encrypted password)
+2. Update the stored password for enrolled drives that are attached
+3. Revoke a key (deletes its blob and, if the drive is attached, its `unlock.key`)
+4. List enrolled keys and test attached drives
+
+## Manual setup
+
+Use this if you chose **m**, or if you prefer to see every step.
+
+**Build**
+
+1. Open `src\SampleV2CredentialProvider.sln` in Visual Studio. If it offers to retarget the
+   project, accept: the project file asks for the newest toolset (v145).
+2. Set the toolbar dropdowns to **Release** and **x64**.
+3. **Build > Build Solution**. The result is `src\x64\Release\SampleV2CredentialProvider.dll`.
+
+**Install** (in an **administrator** Command Prompt: Start, type `cmd`, right-click, Run as
+administrator)
+
+```
+mkdir C:\ProgramData\UsbKeyLogin\keys
+copy /Y "C:\usbkey\src\x64\Release\SampleV2CredentialProvider.dll" C:\Windows\System32\
+```
+
+Use your own path to the DLL. The second line should say `1 file(s) copied`; "Access is denied"
+means the window is not running as administrator. Then double-click `src\register.reg` and approve
+it, and lock the screen (Win + L). A **USB Key Login (test)** option should appear. With nothing
+enrolled it says `Stick check: NOT FOUND`, which is correct at this stage.
+
+If you set things up by hand, also lock the data folder down yourself (the setup tool does this
+for you):
+
+```
+icacls C:\ProgramData\UsbKeyLogin /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F"
+icacls C:\ProgramData\UsbKeyLogin /inheritance:r
+```
+
+**Choosing the account (optional).** To choose which account the tile uses, put the account name
+in `C:\ProgramData\UsbKeyLogin\account.txt`. The names Windows reports are written to
+`C:\ProgramData\UsbKeyLogin\log.txt`. Without `account.txt`, the first account is used.
+
+## Uninstall
+
+Run `tools\uninstall.py` from your copy of the repository (double-click it, or
+`python tools\uninstall.py`) and click Yes on the administrator prompt. It lists what it will
+remove and waits for you to type `yes`. It then:
+
+- removes the provider's registry entries,
+- deletes the DLL from System32 (at the next restart, if Windows still has it loaded),
+- deletes `C:\ProgramData\UsbKeyLogin` (enrolled keys, log, `account.txt`, the tool copy),
+- deletes the "USB Key Tool" shortcut from the Start menu and Desktop,
+- offers to delete `unlock.key` from attached drives.
+
+Afterwards you sign in with your normal Windows password, exactly as before, and the repository
+is back to the "set up for the first time" state. It leaves Python and the `cryptography`
+package installed. Run `uninstall.py` from the downloaded folder, not from inside
+`C:\ProgramData\UsbKeyLogin`, because that folder is deleted.
 
 ## Security model and limits
 
@@ -32,69 +157,19 @@ instead of typing.
   attached external disk can act as the switch. That is convenient, and it also means leaving
   that disk attached leaves the computer unlocked.
 - Copying `unlock.key` copies the key. No software can prevent copying a file. If a drive is
-  lost, revoke it with `usbkey.py`.
-- Blobs live on the computer, so lock the folder down to administrators and SYSTEM (the lock
-  screen runs as SYSTEM and can still read it). In an administrator Command Prompt:
-
-  ```
-  icacls C:\ProgramData\UsbKeyLogin /inheritance:r
-  icacls C:\ProgramData\UsbKeyLogin /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F"
-  ```
-- Install `usbkey.py` somewhere only administrators can write (for example under
-  `C:\Program Files`) and run it as administrator, since it handles your password.
+  lost, revoke it with the USB Key Tool.
+- The encrypted blobs live on the computer, in a folder only administrators and SYSTEM can access
+  (the lock screen runs as SYSTEM and can still read it).
 - The password is decrypted in memory inside the logon process, and wiped afterwards.
 - Only passwords for **local sign-in** are handled. Use your account password, not a Windows
   Hello PIN: a PIN can't be submitted this way.
 
-## Requirements
-
-- Windows 11, x64
-- Visual Studio with the **Desktop development with C++** workload (the project file is set to
-  the v145 toolset, so retarget it if your Visual Studio is different)
-- Python 3 and the `cryptography` package (`pip install cryptography`)
-
-## Build
-
-1. Open `src\SampleV2CredentialProvider.sln` in Visual Studio.
-2. Choose **Release** and **x64**.
-3. **Build > Build Solution**. The result is
-   `src\x64\Release\SampleV2CredentialProvider.dll`.
-
-Always build **before** you copy the DLL, and restart before copying a new build over an old one,
-because the lock screen keeps the old DLL loaded.
-
-## Install (try it in a VM first)
-
-1. Create a **restore point**, and check that you can sign in with your account password
-   (not only a PIN).
-2. In an administrator Command Prompt:
-
-   ```
-   mkdir C:\ProgramData\UsbKeyLogin\keys
-   copy /Y path\to\SampleV2CredentialProvider.dll C:\Windows\System32\
-   ```
-3. Double-click `src\register.reg` and approve it.
-4. Lock the screen. A "USB Key Login (test)" option should appear. With nothing enrolled it
-   says `Stick check: NOT FOUND`, which is correct at this stage.
-5. Optional: choose which account the tile uses, by putting a name in
-   `C:\ProgramData\UsbKeyLogin\account.txt`. The names Windows reports are written to
-   `C:\ProgramData\UsbKeyLogin\log.txt`. Without `account.txt`, the first account is used.
-6. In an administrator terminal, run `python tools\usbkey.py`, choose **1** (Enroll), and follow
-   the prompts.
-7. Lock the screen again with the drive attached.
-
-## `usbkey.py` options
-
-1. Enroll a drive (creates its key and stores the encrypted password)
-2. Update the stored password for enrolled drives that are attached
-3. Revoke a key (deletes its blob and, if the drive is attached, its `unlock.key`)
-4. List enrolled keys and test attached drives
-
 ## If sign-in breaks
 
-- Use the normal **Password** option, or your account's other sign-in options.
-- Boot into safe mode, which usually skips third-party providers, and delete
-  `C:\Windows\System32\SampleV2CredentialProvider.dll`.
+- Use the normal **Password** option, or your account's other sign-in options, or your second
+  administrator account.
+- Boot into safe mode, which usually skips third-party providers, and run `tools\uninstall.py`,
+  or delete `C:\Windows\System32\SampleV2CredentialProvider.dll` by hand.
 - Or boot another operating system, delete that DLL from the Windows drive, and restart.
 - Or restore the restore point from before the install.
 - `src\Unregister.reg` removes the registry entries.
@@ -107,15 +182,14 @@ because the lock screen keeps the old DLL loaded.
   more than one account.
 - The log file grows forever and contains account names (never passwords).
 - The provider still uses Microsoft's sample GUID, so it will clash with Microsoft's own sample
-  if both are registered. Generate your own before using this as the basis for anything.
+  if both are registered. If you change the GUID, change it in `src\guid.cpp`,
+  `src\register.reg`, `src\Unregister.reg` and `tools\uninstall.py`.
 - The drive key is not tied to a specific drive, so a copy of the file works on any drive.
-- Tested only on Windows 11, in a virtual machine and on one laptop.
+- Windows 11 x64 only. Tested in a virtual machine and on one laptop.
 
 ## Credits and license
 
 Based on the V2 Credential Provider sample from Microsoft's `Windows-classic-samples`
-repository. Files derived from it keep Microsoft's copyright notices, and their license applies
-to them (see the license in that repository). `UsbKey.h` and `tools/usbkey.py` are original to
-this project.
-
-The original parts of this project (`UsbKey.h`, `tools/usbkey.py` and my changes) are released under the MIT License, see `LICENSE`. Files derived from Microsoft's sample remain under Microsoft's MIT license and copyright notices.
+repository. Files derived from it keep Microsoft's copyright notices and remain under Microsoft's
+MIT license. The original parts of this project (`UsbKey.h`, the tools in `tools\` and my
+changes) are released under the MIT License, see `LICENSE`.
