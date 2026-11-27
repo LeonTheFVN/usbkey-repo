@@ -118,4 +118,4 @@ repository. Files derived from it keep Microsoft's copyright notices, and their 
 to them (see the license in that repository). `UsbKey.h` and `tools/usbkey.py` are original to
 this project.
 
-**This repository does not have a license of its own yet. Add one before publishing.**
+The original parts of this project (`UsbKey.h`, `tools/usbkey.py` and my changes) are released under the MIT License, see `LICENSE`. Files derived from Microsoft's sample remain under Microsoft's MIT license and copyright notices.
