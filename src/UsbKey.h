@@ -23,6 +23,13 @@ inline bool UsbReadFileBytes(const wchar_t* path, std::vector<BYTE>& out)
     return ok;
 }
 
+// Master switch: while this file exists the lock-screen option is off for every account.
+// It is created and removed by the tool, and the folder only lets administrators write to it.
+inline bool UsbDisabled()
+{
+    return GetFileAttributesW(L"C:\\ProgramData\\UsbKeyLogin\\disabled") != INVALID_FILE_ATTRIBUTES;
+}
+
 // blob layout (same as the Python script): nonce(12) + ciphertext + tag(16), AAD = "login-v1"
 inline bool UsbDecryptBlob(const std::vector<BYTE>& key, const std::vector<BYTE>& blob,
     std::vector<BYTE>& plain)
@@ -72,6 +79,7 @@ inline bool UsbDecryptBlob(const std::vector<BYTE>& key, const std::vector<BYTE>
 // each key against every enrolled blob in the keys folder. True on the first match.
 inline bool UsbTryUnlock(std::vector<BYTE>& plain)
 {
+    if (UsbDisabled()) return false;   // switched off: touch no drive, decrypt nothing
     wchar_t sysDir[MAX_PATH] = {};
     GetSystemDirectoryW(sysDir, MAX_PATH);
 
@@ -184,11 +192,31 @@ inline void UsbLogW(const wchar_t* msg)
 }
 
 // Account to sign in, read from account.txt (plain text, first line). Empty = first account.
+// The file is UTF-8 (a BOM is tolerated). Only the first line is used.
 inline std::wstring UsbWantedAccount()
 {
     std::vector<BYTE> b;
     if (!UsbReadFileBytes(L"C:\\ProgramData\\UsbKeyLogin\\account.txt", b)) return L"";
-    std::string s((const char*)b.data(), b.size());
-    while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ')) s.pop_back();
-    return std::wstring(s.begin(), s.end());   // plain ASCII names only
+    size_t start = 0;
+    if (b.size() >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF) start = 3;
+    while (start < b.size() && (b[start] == ' ' || b[start] == '\t')) start++;
+    size_t end = start;
+    while (end < b.size() && b[end] != '\r' && b[end] != '\n') end++;
+    while (end > start && (b[end - 1] == ' ' || b[end - 1] == '\t')) end--;
+    if (end == start) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, (LPCCH)(b.data() + start), (int)(end - start), nullptr, 0);
+    if (n <= 0) return L"";
+    std::wstring out((size_t)n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, (LPCCH)(b.data() + start), (int)(end - start), &out[0], n);
+    return out;
+}
+
+// Exact match, ignoring case, against either the full "DOMAIN\user" name Windows reports
+// or just the user part. "ann" no longer matches "joanna".
+inline bool UsbAccountMatches(const wchar_t* qualified, const std::wstring& want)
+{
+    if (!qualified || want.empty()) return false;
+    if (lstrcmpiW(qualified, want.c_str()) == 0) return true;
+    const wchar_t* slash = wcsrchr(qualified, L'\\');
+    return slash != nullptr && lstrcmpiW(slash + 1, want.c_str()) == 0;
 }

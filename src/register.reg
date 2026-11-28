@@ -1,12 +1,12 @@
 Windows Registry Editor Version 5.00
 
-[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{5fd3d285-0dd9-4362-8855-e0abaacd4af6}]
+[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{421d22b9-feb5-4987-b8b8-43c689d6f5a0}]
 @="SampleV2CredentialProvider"
 
-[HKEY_CLASSES_ROOT\CLSID\{5fd3d285-0dd9-4362-8855-e0abaacd4af6}]
+[HKEY_CLASSES_ROOT\CLSID\{421d22b9-feb5-4987-b8b8-43c689d6f5a0}]
 @="SampleV2CredentialProvider"
 
-[HKEY_CLASSES_ROOT\CLSID\{5fd3d285-0dd9-4362-8855-e0abaacd4af6}\InprocServer32]
+[HKEY_CLASSES_ROOT\CLSID\{421d22b9-feb5-4987-b8b8-43c689d6f5a0}\InprocServer32]
 @="SampleV2CredentialProvider.dll"
 "ThreadingModel"="Apartment"
 

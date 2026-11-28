@@ -160,6 +160,32 @@ HRESULT CSampleProvider::GetCredentialCount(
     _Out_ DWORD* pdwDefault,
     _Out_ BOOL* pbAutoLogonWithDefault)
 {
+    if (_fRecreateEnumeratedCredentials)
+    {
+        _fRecreateEnumeratedCredentials = false;
+        _ReleaseEnumeratedCredentials();
+        _CreateEnumeratedCredentials();
+    }
+
+    // No tile when no account matched (for example account.txt names an account that does not
+    // exist): show nothing and let the normal sign-in options work, instead of failing.
+    if (UsbDisabled())
+    {
+        // Master switch is off: no tile at all, and nothing is logged.
+        *pdwCount = 0;
+        *pdwDefault = CREDENTIAL_PROVIDER_NO_DEFAULT;
+        *pbAutoLogonWithDefault = FALSE;
+        return S_OK;
+    }
+    if (_pCredential == nullptr)
+    {
+        *pdwCount = 0;
+        *pdwDefault = CREDENTIAL_PROVIDER_NO_DEFAULT;
+        *pbAutoLogonWithDefault = FALSE;
+        UsbLog("GetCredentialCount: no matching account, no tile");
+        return S_OK;
+    }
+
     bool stick = UsbKeyCheck();
     UsbLog(stick ? "GetCredentialCount: stick ok" : "GetCredentialCount: no stick");
     *pdwDefault = stick ? 0 : CREDENTIAL_PROVIDER_NO_DEFAULT;
@@ -169,13 +195,6 @@ HRESULT CSampleProvider::GetCredentialCount(
         *pbAutoLogonWithDefault = TRUE;
     }
     UsbLog(*pbAutoLogonWithDefault ? "GetCredentialCount: auto requested" : "GetCredentialCount: auto NOT requested");
-
-    if (_fRecreateEnumeratedCredentials)
-    {
-        _fRecreateEnumeratedCredentials = false;
-        _ReleaseEnumeratedCredentials();
-        _CreateEnumeratedCredentials();
-    }
 
     *pdwCount = 1;
 
@@ -191,7 +210,7 @@ HRESULT CSampleProvider::GetCredentialAt(
     HRESULT hr = E_INVALIDARG;
     *ppcpc = nullptr;
 
-    if ((dwIndex == 0) && ppcpc)
+    if ((dwIndex == 0) && ppcpc && _pCredential != nullptr)
     {
         hr = _pCredential->QueryInterface(IID_PPV_ARGS(ppcpc));
     }
@@ -254,8 +273,7 @@ HRESULT CSampleProvider::_EnumerateCredentials()
             UsbLog("user seen:");
             UsbLogW(pszName);
 
-            bool match = want.empty() ? (i == 0)
-                : (pszName != nullptr && StrStrIW(pszName, want.c_str()) != nullptr);
+            bool match = want.empty() ? (i == 0) : UsbAccountMatches(pszName, want);
             CoTaskMemFree(pszName);
 
             if (match)
