@@ -40,7 +40,7 @@ def is_admin():
 
 def relaunch_as_admin():
     """Start this same script again with a UAC prompt. Returns True if Windows accepted it."""
-    args = " ".join('"%s"' % a for a in [os.path.abspath(__file__)] + sys.argv[1:])
+    args = " ".join('"%s"' % a for a in [os.path.abspath(__file__)] + sys.argv[1:] + ["--checked"])
     rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, args, None, 1)
     return rc > 32
 
@@ -421,15 +421,18 @@ def verify_repo():
 
 def main():
     print("USB Key Login: tool setup\n")
+    # Check the files BEFORE asking for administrator rights, so a modified copy is flagged
+    # while it still has none. The elevated restart gets --checked and skips a second check.
+    if "--checked" not in sys.argv:
+        if not verify_repo():
+            print("Cancelled. Nothing was changed.")
+            input("Press Enter to close.")
+            return
     if not is_admin():
         print("Administrator rights are needed. Asking Windows for them ...")
         if not relaunch_as_admin():
             print("Windows did not give administrator rights. Nothing was changed.")
             input("Press Enter to close.")
-        return
-
-    if not verify_repo():
-        print("Cancelled. Nothing was changed.")
         return
 
     print("1/4 Checking Python packages")
