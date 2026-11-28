@@ -135,7 +135,7 @@ def provider_state():
     dll = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32",
                        "SampleV2CredentialProvider.dll")
     key = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers"
-           r"\{5fd3d285-0dd9-4362-8855-e0abaacd4af6}")
+           r"\{421d22b9-feb5-4987-b8b8-43c689d6f5a0}")
     try:
         winreg.CloseKey(winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0,
                                        winreg.KEY_READ | winreg.KEY_WOW64_64KEY))
@@ -331,7 +331,12 @@ def provider_menu():
     except Exception:
         dll_ok = reg_ok = False
     if dll_ok and reg_ok:
-        print_next_steps()
+        print("\nThe lock-screen DLL is already installed and registered.")
+        if input("Rebuild it and install the new build (for example after an update)? (y/n): "
+                 ).strip().lower() == "y":
+            auto_install()
+        else:
+            print_next_steps()
         return
     print("\nThe lock-screen part (the provider DLL) is still to do.")
     print("  a = automatic: build it, copy it, register it, then check that it loads")

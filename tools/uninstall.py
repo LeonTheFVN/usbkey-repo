@@ -19,17 +19,16 @@ import struct
 import sys
 import winreg
 
-# Must match the GUID in src\register.reg (and guid.cpp). Change it here if you change it there.
-PROVIDER_GUID = "{5fd3d285-0dd9-4362-8855-e0abaacd4af6}"
+# Must match the GUID in src\register.reg and src\guid.h. Change it here if you change it there.
+PROVIDER_GUID = "{421d22b9-feb5-4987-b8b8-43c689d6f5a0}"
+# Registered by the first version, which still used Microsoft's sample GUID. Cleaned up too.
+LEGACY_GUIDS = ["{5fd3d285-0dd9-4362-8855-e0abaacd4af6}"]
 DLL_NAME = "SampleV2CredentialProvider.dll"
 
 BASE = r"C:\ProgramData\UsbKeyLogin"
 SHORTCUT_NAME = "USB Key Tool.lnk"
 MOVEFILE_DELAY_UNTIL_REBOOT = 0x4
 
-CP_KEY = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication"
-          r"\Credential Providers" + "\\" + PROVIDER_GUID)
-CLSID_KEY = r"SOFTWARE\Classes\CLSID" + "\\" + PROVIDER_GUID
 
 
 def is_admin():
@@ -81,12 +80,16 @@ def attached_key_files():
 def delete_registry_keys():
     """Remove the provider registration (64-bit registry view, children before parents)."""
     access = winreg.KEY_WOW64_64KEY
-    for sub in (CP_KEY, CLSID_KEY + r"\InprocServer32", CLSID_KEY):
-        try:
-            winreg.DeleteKeyEx(winreg.HKEY_LOCAL_MACHINE, sub, access, 0)
-            print("  removed HKLM\\" + sub)
-        except FileNotFoundError:
-            print("  (already gone) HKLM\\" + sub)
+    for guid in [PROVIDER_GUID] + LEGACY_GUIDS:
+        cp_key = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication"
+                  r"\Credential Providers" + "\\" + guid)
+        clsid_key = r"SOFTWARE\Classes\CLSID" + "\\" + guid
+        for sub in (cp_key, clsid_key + r"\InprocServer32", clsid_key):
+            try:
+                winreg.DeleteKeyEx(winreg.HKEY_LOCAL_MACHINE, sub, access, 0)
+                print("  removed HKLM\\" + sub)
+            except FileNotFoundError:
+                pass
 
 
 def delete_dll(path):

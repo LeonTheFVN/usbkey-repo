@@ -1,9 +1,11 @@
-import os, re, getpass
+import os, re, sys, getpass, subprocess
 import ctypes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 AAD = b"login-v1"
 KEYS = r"C:\ProgramData\UsbKeyLogin\keys"
+ACCOUNT_FILE = r"C:\ProgramData\UsbKeyLogin\account.txt"
+SWITCH_FILE = r"C:\ProgramData\UsbKeyLogin\disabled"
 
 def key_path(letter):
     return letter.strip().rstrip(":\\/").upper() + ":\\unlock.key"
@@ -40,7 +42,102 @@ def ask_password():
         return None
     return p1.encode()
 
+def is_off():
+    return os.path.exists(SWITCH_FILE)
+
+def set_switch(turn_off):
+    """Master switch for every account. Off = no USB option on the lock screen."""
+    try:
+        if turn_off:
+            with open(SWITCH_FILE, "w") as f:
+                f.write("off\n")
+        elif is_off():
+            os.remove(SWITCH_FILE)
+    except OSError as e:
+        print("Could not change the switch (%s). Run the tool as administrator." % e)
+        return False
+    return True
+
+def switch_menu():
+    print("Key login option is " + ("OFF" if is_off() else "ON") + ".")
+    c = input("Type on or off (Enter to keep): ").strip().lower()
+    if c == "off":
+        if set_switch(True):
+            print("Switched OFF.")
+    elif c == "on":
+        if set_switch(False):
+            print("Switched ON.")
+
+def local_accounts():
+    """Names of the enabled local accounts on this computer."""
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "Get-LocalUser | Where-Object Enabled | Select-Object -ExpandProperty Name"],
+            capture_output=True, text=True, timeout=60).stdout
+        return [l.strip() for l in out.splitlines() if l.strip()]
+    except Exception:
+        return []
+
+def current_account():
+    try:
+        with open(ACCOUNT_FILE, "r", encoding="utf-8-sig") as f:
+            return f.readline().strip()
+    except OSError:
+        return ""
+
+def account_text():
+    return current_account() or "not chosen yet (the first account on the lock screen is used)"
+
+def choose_account():
+    names = local_accounts()
+    cur = current_account()
+    print("Accounts on this computer:")
+    for i, n in enumerate(names, 1):
+        print("  %d) %s%s" % (i, n, "   <- current" if n.lower() == cur.lower() else ""))
+    print("  c) type a name yourself (for example a domain account)")
+    print("  0) no choice: use the first account on the lock screen")
+    print("Currently: " + account_text())
+    c = input("Choose a number, c, 0, or Enter to keep it: ").strip().lower()
+    if not c:
+        return
+    if c == "0":
+        name = ""
+    elif c == "c":
+        name = input("Account name (exactly as on the lock screen): ").strip()
+        if not name:
+            return
+    elif c.isdigit() and 1 <= int(c) <= len(names):
+        name = names[int(c) - 1]
+    else:
+        print("Nothing changed.")
+        return
+    if name:
+        with open(ACCOUNT_FILE, "w", encoding="utf-8") as f:
+            f.write(name + "\n")
+        print("The lock screen tile will now sign in to: " + name)
+        print("Stored passwords must be for this account. Use option 2 if they are not.")
+    else:
+        try:
+            os.remove(ACCOUNT_FILE)
+        except OSError:
+            pass
+        print("The lock screen tile will use the first account.")
+
+def ensure_account():
+    """The stored password belongs to one account, so make the user pick it. False = cancelled."""
+    if current_account():
+        return True
+    print("No account has been chosen for the lock screen yet. Choose one now.\n")
+    choose_account()
+    if current_account():
+        return True
+    print("No account chosen. Nothing was changed.")
+    return False
+
 def enroll():
+    if not ensure_account():
+        return
     kp = key_path(input("Drive letter of the drive to enroll: "))
     if os.path.exists(kp):
         try:
@@ -60,6 +157,9 @@ def enroll():
     if not label or os.path.exists(blob_path(label)):
         print("Name is empty or already used.")
         return
+    print("This password will be used to sign in to the account: " + account_text())
+    if input("Right account? (y = continue, n = cancel, then use option 5): ").strip().lower() != "y":
+        return
     secret = ask_password()
     if secret is None:
         return
@@ -75,6 +175,8 @@ def enroll():
     print("Enrolled as '%s'." % label)
 
 def update_password():
+    if not ensure_account():
+        return
     found = []
     for letter, k in drive_keys():
         label = find_label(k)
@@ -93,6 +195,7 @@ def update_password():
     if not chosen:
         print("Nothing selected.")
         return
+    print("This password will be used to sign in to: " + account_text())
     secret = ask_password()
     if secret is None:
         return
@@ -172,6 +275,8 @@ def drive_keys():
     return found
 
 def status():
+    print("Lock-screen option:", "OFF" if is_off() else "ON")
+    print("Lock screen account:", account_text())
     print("Enrolled keys:", ", ".join(labels()) or "none")
     found = drive_keys()
     if not found:
@@ -188,11 +293,24 @@ def status():
     if missing:
         print("Enrolled but not attached now:", ", ".join(missing))
 
+# Command line: usbkey.py on | off | toggle   (run as administrator)
+if len(sys.argv) > 1:
+    arg = sys.argv[1].lower().lstrip("-/")
+    if arg in ("on", "off", "toggle"):
+        turn_off = (not is_off()) if arg == "toggle" else (arg == "off")
+        if set_switch(turn_off):
+            print("Lock-screen option is now " + ("OFF" if turn_off else "ON") + ".")
+    else:
+        print("Usage: usbkey.py [on | off | toggle]")
+    sys.exit(0)
+
 while True:
-    print("\n1) Enroll a drive\n2) Update password for an enrolled drive\n3) Revoke a key\n4) List and test\n5) Quit")
+    print("\n1) Enroll a drive\n2) Update password for an enrolled drive\n3) Revoke a key\n4) List and test\n5) Choose the account for the lock screen\n6) Master toggle, decides whether the key login option appears or not\n7) Quit")
     c = input("Choose: ").strip()
     if c == "1": enroll()
     elif c == "2": update_password()
     elif c == "3": revoke()
     elif c == "4": status()
-    elif c == "5": break
+    elif c == "5": choose_account()
+    elif c == "6": switch_menu()
+    elif c == "7": break
