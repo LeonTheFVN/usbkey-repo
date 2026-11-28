@@ -43,7 +43,7 @@ instead of typing.
 | Path | What it is |
 | --- | --- |
 | `src\` | The Visual Studio project for the credential provider DLL |
-| `tools\setup_tool.py` | One-run setup: installs the tool, locks its folder, makes the shortcut, and can build and install the DLL for you |
+| `tools\setup_tool.py` | One-run setup: installs the tool, locks its folder, makes the shortcut, and can build, install and update the DLL for you |
 | `tools\usbkey.py` | The USB Key Tool (menu for enrolling, updating and revoking drives) |
 | `tools\uninstall.py` | Puts the computer back to the state before the first setup |
 
@@ -70,12 +70,18 @@ instead of typing.
      the screen so it can confirm that the new login option loaded.
    - **m (manual):** it prints the steps that are still missing; see "Manual setup" below.
 6. **Enroll a drive.** Press the Windows key, type `USB Key`, open **USB Key Tool**, choose
-   **1** and follow the prompts.
+   **1** and follow the prompts. The first time, it asks which account the lock-screen tile
+   should sign in to, and the password you enter must be that account's.
 7. Lock the screen (Win + L) with the drive attached. The tile says `Stick check: OK` and fills
    in your password. Click **Sign in**.
 
-If you rebuild the DLL later, restart the computer before copying the new build over the old one,
-because the lock screen keeps the old DLL loaded.
+**Updating.** After downloading a newer version, run `tools\setup_tool.py` again. Since the DLL
+is already installed, it asks whether to rebuild and install the new build. Answer `y`. If it says
+the old DLL is still in use, restart the computer and run it once more.
+
+**Coming from the first version?** That version still used Microsoft's sample GUID. Run
+`tools\uninstall.py` from this version first (it also removes the old registration), restart,
+then run `tools\setup_tool.py`.
 
 ## The USB Key Tool
 
@@ -94,7 +100,19 @@ Options:
 1. Enroll a drive (creates its key and stores the encrypted password)
 2. Update the stored password for enrolled drives that are attached
 3. Revoke a key (deletes its blob and, if the drive is attached, its `unlock.key`)
-4. List enrolled keys and test attached drives
+4. List enrolled keys, the master toggle state, and test attached drives
+5. Choose the account for the lock screen (pick from a list of the accounts on the computer)
+6. Master toggle, decides whether the key login option appears or not
+7. Quit
+
+### The master toggle
+
+Option 6 switches the key login option on or off for **every** account. When it is off, the lock
+screen shows no USB option at all, no drive is read and nothing is decrypted. Your drives and
+keys stay exactly as they are, and turning it on again brings everything back. It takes effect
+the next time the lock screen appears. Only administrators can change it.
+
+From an administrator Command Prompt you can also run `python usbkey.py on`, `off` or `toggle`.
 
 ## Manual setup
 
@@ -128,9 +146,10 @@ icacls C:\ProgramData\UsbKeyLogin /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:
 icacls C:\ProgramData\UsbKeyLogin /inheritance:r
 ```
 
-**Choosing the account (optional).** To choose which account the tile uses, put the account name
-in `C:\ProgramData\UsbKeyLogin\account.txt`. The names Windows reports are written to
-`C:\ProgramData\UsbKeyLogin\log.txt`. Without `account.txt`, the first account is used.
+**Choosing the account.** Use the tool's option 5. It saves the account name to
+`C:\ProgramData\UsbKeyLogin\account.txt` (one line, matched exactly, ignoring case). You can
+also write that file yourself, as `username` or `COMPUTER\username`. If the name does not match
+an account on the computer, no tile is shown and the normal sign-in works.
 
 ## Uninstall
 
@@ -163,11 +182,11 @@ The SHA-256 hashes of the files in the **Download ZIP** archive are:
 
 | File | SHA-256 |
 | --- | --- |
-| `tools/setup_tool.py` | `063a526214b5c7fee8b9275b202509075177137daf9a6182527720d11c906b73` |
-| `tools/uninstall.py` | `f22531ecfbd50bd8083eef8b00e3521009aa5f088c8ac5689eb1ba146bef7e8d` |
-| `tools/usbkey.py` | `adf3eb32fa568a2cc15cd1ef5072860d975f81a4fd6f1fe64ffe96bfe5688fdc` |
-| `src/register.reg` | `f098e8c259ed11f2c2ec36f3062b20f29a875f844952748a7cbb7791b0cd6458` |
-| `src/Unregister.reg` | `66b1b047377e5a44b9c24ba2e63b82db526237167571b60cadbb1fff6b3db6b1` |
+| `tools/setup_tool.py` | `5631b87675bf302ac7d0ae94c2e9b6c2db2e182acf671bcecdee0429ec411e85` |
+| `tools/uninstall.py` | `cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73` |
+| `tools/usbkey.py` | `72a2927880dc18cfd35bb5e22b89e29d36e8b41340a507102e0537aadb060d5f` |
+| `src/register.reg` | `4e0a52e607535adf2dcb21b803f1becc95bf50e66b3d08cad5933790b0608938` |
+| `src/Unregister.reg` | `99e574623b840689726e885b15114f76b7652d7f9d85346cc6e191968704a4b5` |
 
 What this does and does not tell you:
 
@@ -193,6 +212,8 @@ What this does and does not tell you:
   lost, revoke it with the USB Key Tool.
 - The encrypted blobs live on the computer, in a folder only administrators and SYSTEM can access
   (the lock screen runs as SYSTEM and can still read it).
+- The master toggle hides the option on the lock screen. It is not encryption: the keys stay on
+  the drive and on the computer, and anyone with administrator rights can switch it back on.
 - The password is decrypted in memory inside the logon process, and wiped afterwards.
 - Only passwords for **local sign-in** are handled. Use your account password, not a Windows
   Hello PIN: a PIN can't be submitted this way.
@@ -211,12 +232,11 @@ What this does and does not tell you:
 
 - Windows still asks for a click on **Sign in** even though the code requests auto sign-in.
 - The tile is named "USB Key Login (test)".
-- Account selection is a substring match against the account name, so a short name can match
-  more than one account.
+- One account per computer: the tile signs in to the account chosen with option 5, so all enrolled
+  drives hold that account's password.
 - The log file grows forever and contains account names (never passwords).
-- The provider still uses Microsoft's sample GUID, so it will clash with Microsoft's own sample
-  if both are registered. If you change the GUID, change it in `src\guid.cpp`,
-  `src\register.reg`, `src\Unregister.reg` and `tools\uninstall.py`.
+- If you change the provider's GUID, change it in `src\guid.h`, `src\register.reg`,
+  `src\Unregister.reg`, `tools\setup_tool.py` and `tools\uninstall.py`.
 - The drive key is not tied to a specific drive, so a copy of the file works on any drive.
 - The data folder path `C:\ProgramData\UsbKeyLogin` is built into the DLL, so a Windows
   installation that is not on drive `C:` is not supported.
