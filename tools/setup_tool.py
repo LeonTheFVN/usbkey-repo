@@ -15,6 +15,7 @@ or to show you the manual steps (see the README).
 import base64
 import ctypes
 import glob
+import hashlib
 import os
 import shutil
 import subprocess
@@ -347,6 +348,77 @@ def provider_menu():
         print_next_steps()
 
 
+OFFICIAL_REPO = "https://github.com/LeonTheFVN/usbkey-repo"
+
+# Checksums of the files this repository ships (written by tools/update_hashes.py).
+# BEGIN HASHES
+EXPECTED_HASHES = {
+    "src/CSampleCredential.cpp": "4ff1b90c37d8a387b7b4a8d2c8d2df3f657550883d88554c39b8189a3bd260b1",
+    "src/CSampleCredential.h": "98a844cf88c746dca655fbe13c2f3d305948a234775bce34d704a8e9e5bfdb4b",
+    "src/CSampleProvider.cpp": "77fcd325b85b00c07907600a429c1b0c65ca4d1380a2b39a34cf8e438fe2d65e",
+    "src/CSampleProvider.h": "f0179ab869670fc4d9db67425c838f44de44f504263236cd18f139500a31aa5e",
+    "src/Dll.cpp": "f4f17cf4d9b2a3f1306c766edc7c94177ac7818fe3681368f0d48d1bed6f5a3c",
+    "src/Dll.h": "b92b42c4f1f5db7e53521775baa54ea1cf9bf16fabd9526bb0c512ce558478e3",
+    "src/SampleV2CredentialProvider.sln": "0db99570b31a5481b1ac5a8b8d7853cc1789620a827f9f92b3d2ea95d7299584",
+    "src/SampleV2CredentialProvider.vcxproj": "9400f3f446ab83e43d2a381ca3eb25016c01b422dfe0da13f44a6f6a88e82826",
+    "src/SampleV2CredentialProvider.vcxproj.filters": "6515e75d64444cc177cf6647e8575b75d77cde45937100913bf62bde9885e85a",
+    "src/Unregister.reg": "99e574623b840689726e885b15114f76b7652d7f9d85346cc6e191968704a4b5",
+    "src/UsbKey.h": "02191fc860dd5ae1eff2401162f9b4bbcf58b149eda180604b8ac36b3c376617",
+    "src/common.h": "62247ecde72907b07d73b5fcf01c27b7cc620e5a727d0767ef95c31c15783591",
+    "src/guid.cpp": "85a27241a904ca86ae95d6b62312daa6ce833806e14c4dff768ebe6d80cbb9be",
+    "src/guid.h": "965f34bd2254b1ec9d10a3ec21c8e0edec57000f1642cd1a52080292268921ba",
+    "src/helpers.cpp": "d43e26dbfbf871ab170407968345480236bf9f19ee1cf4af03efc81c5d117595",
+    "src/helpers.h": "7cc4174078285a68219dfbd7f75d47f80eecd533bd2f338baa0c07026ba37ba2",
+    "src/register.reg": "4e0a52e607535adf2dcb21b803f1becc95bf50e66b3d08cad5933790b0608938",
+    "src/resource.h": "ea71f9f3e2753817b1cae36b59d873d30cc227e689173df372fcf2e4ce36ba2b",
+    "src/resources.rc": "7dea10560e441248361bbf62f05e6ce1708f7753507e7eb7c1236137f76a5a2b",
+    "src/samplev2credentialprovider.def": "bf5491433136793ee09b238bc15b1d96c292571ff3e31777e6ee857388862f2b",
+    "src/tileimage.bmp": "95b6215dedab7334b60a01326bb9805ab678d59a782e550377b33e6929499f1d",
+    "tools/uninstall.py": "cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73",
+    "tools/usbkey.py": "72a2927880dc18cfd35bb5e22b89e29d36e8b41340a507102e0537aadb060d5f",
+}
+# END HASHES
+
+# Text files are hashed with line endings normalized, so a Git checkout on Windows still matches.
+TEXT_EXTENSIONS = {".h", ".cpp", ".py", ".reg", ".vcxproj", ".filters", ".def", ".rc", ".sln",
+                   ".md", ".txt"}
+
+
+def file_sha256(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    if os.path.splitext(path)[1].lower() in TEXT_EXTENSIONS:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
+def verify_repo():
+    """Compare the repository files with the built-in checksums. True = fine to continue."""
+    root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    if not EXPECTED_HASHES:
+        print("Note: this copy has no checksum list, so the files were not verified.\n")
+        return True
+    changed = []
+    for rel, expected in sorted(EXPECTED_HASHES.items()):
+        path = os.path.join(root, *rel.split("/"))
+        try:
+            if file_sha256(path) != expected:
+                changed.append(rel + "  (changed)")
+        except OSError:
+            changed.append(rel + "  (missing)")
+    if not changed:
+        print("Sha256 codes match. You may proceed without worry.\n")
+        return True
+    print("Sha256 codes DO NOT MATCH.")
+    print("These files differ from the official version:")
+    for c in changed:
+        print("  " + c)
+    print("\nCheck that you trust this differing/modified version of the repo.")
+    print("It is HIGHLY RECOMMENDED that you DO NOT proceed with the install, and instead")
+    print("get the official repo: " + OFFICIAL_REPO + "\n")
+    return input("To continue anyway, type: I trust this version\n> ").strip() == "I trust this version"
+
+
 def main():
     print("USB Key Login: tool setup\n")
     if not is_admin():
@@ -354,6 +426,10 @@ def main():
         if not relaunch_as_admin():
             print("Windows did not give administrator rights. Nothing was changed.")
             input("Press Enter to close.")
+        return
+
+    if not verify_repo():
+        print("Cancelled. Nothing was changed.")
         return
 
     print("1/4 Checking Python packages")
