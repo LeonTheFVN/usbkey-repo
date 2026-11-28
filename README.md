@@ -63,10 +63,10 @@ instead of typing.
    Right-click the ZIP, choose **Extract All**, and extract it to a new folder such as
    `C:\usbkey`.
 4. **Run the setup.** Double-click `tools\setup_tool.py` (or run `python tools\setup_tool.py`
-   in a Command Prompt) and click Yes on the administrator prompt. It will:
-   - check the repository's files against built-in SHA-256 checksums and print
-     `Sha256 codes match. You may proceed without worry.` (if they do not match, it warns you
-     and tells you to get the official copy),
+   in a Command Prompt). It first checks the repository's files against built-in SHA-256
+   checksums, **before** it asks for administrator rights, and prints
+   `Sha256 codes match. You may proceed without worry.` (if they do not match, it warns you
+   and tells you to get the official copy). Then click Yes on the administrator prompt. It will:
    - install the `cryptography` Python package if it is missing,
    - copy the tool to `C:\ProgramData\UsbKeyLogin\UsbKeyTool` and limit that folder to
      administrators and SYSTEM,
@@ -94,7 +94,8 @@ then run `tools\setup_tool.py`.
 ## Verifying the files
 
 When you run `tools\setup_tool.py`, it first compares every source file, `usbkey.py` and
-`uninstall.py` with SHA-256 checksums built into the tool. A clean copy prints:
+`uninstall.py` with SHA-256 checksums built into the tool. This happens **before** the
+administrator prompt, so a modified copy is flagged while it still has no special rights. A clean copy prints:
 
 ```
 Sha256 codes match. You may proceed without worry.
@@ -114,7 +115,7 @@ Get-FileHash tools\setup_tool.py, tools\uninstall.py, tools\usbkey.py, src\regis
 
 | File | SHA-256 |
 | --- | --- |
-| `tools/setup_tool.py` | `4c8b6136130875d6d2b3aa25476d68fed5ba0539eefd285ba24a49565a9911a2` |
+| `tools/setup_tool.py` | `475621ede149eec72649ab49a21d4fee443f7b684e7b8f55208cb31e05e57ce8` |
 | `tools/uninstall.py` | `cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73` |
 | `tools/usbkey.py` | `72a2927880dc18cfd35bb5e22b89e29d36e8b41340a507102e0537aadb060d5f` |
 | `src/register.reg` | `4e0a52e607535adf2dcb21b803f1becc95bf50e66b3d08cad5933790b0608938` |
