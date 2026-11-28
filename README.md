@@ -9,6 +9,10 @@ instead of typing.
 > been reviewed or audited by anyone. It runs inside Windows' logon process, so a bug can break
 > or lock you out of sign-in. It is **not** a security product. Try it in a virtual machine with
 > a throwaway account before you put it on a real machine.
+>
+> **Official repository:** <https://github.com/LeonTheFVN/usbkey-repo>. This project installs code
+> into the Windows logon process, so only use a copy you got from there. The setup tool checks the
+> files for you (see "Verifying the files").
 
 > **Before you install**
 > - Keep a way in that doesn't depend on this project: a **second administrator account** with a
@@ -46,6 +50,7 @@ instead of typing.
 | `tools\setup_tool.py` | One-run setup: installs the tool, locks its folder, makes the shortcut, and can build, install and update the DLL for you |
 | `tools\usbkey.py` | The USB Key Tool (menu for enrolling, updating and revoking drives) |
 | `tools\uninstall.py` | Puts the computer back to the state before the first setup |
+| `tools\update_hashes.py` | For maintainers: refreshes the checksum list inside `setup_tool.py` after a change |
 
 ## Quick start (recommended)
 
@@ -59,6 +64,9 @@ instead of typing.
    `C:\usbkey`.
 4. **Run the setup.** Double-click `tools\setup_tool.py` (or run `python tools\setup_tool.py`
    in a Command Prompt) and click Yes on the administrator prompt. It will:
+   - check the repository's files against built-in SHA-256 checksums and print
+     `Sha256 codes match. You may proceed without worry.` (if they do not match, it warns you
+     and tells you to get the official copy),
    - install the `cryptography` Python package if it is missing,
    - copy the tool to `C:\ProgramData\UsbKeyLogin\UsbKeyTool` and limit that folder to
      administrators and SYSTEM,
@@ -82,6 +90,49 @@ the old DLL is still in use, restart the computer and run it once more.
 **Coming from the first version?** That version still used Microsoft's sample GUID. Run
 `tools\uninstall.py` from this version first (it also removes the old registration), restart,
 then run `tools\setup_tool.py`.
+
+## Verifying the files
+
+When you run `tools\setup_tool.py`, it first compares every source file, `usbkey.py` and
+`uninstall.py` with SHA-256 checksums built into the tool. A clean copy prints:
+
+```
+Sha256 codes match. You may proceed without worry.
+```
+
+A modified or incomplete copy prints `Sha256 codes DO NOT MATCH`, lists the files that differ,
+strongly recommends getting the official repo instead, and only continues if you type a
+confirmation phrase. Line endings are ignored, so a Git checkout on Windows still matches.
+
+You can also check by hand. The SHA-256 hashes of the files that need administrator rights, as
+they are in the **Download ZIP** archive, are below. In PowerShell, from the folder you
+extracted the ZIP into:
+
+```
+Get-FileHash tools\setup_tool.py, tools\uninstall.py, tools\usbkey.py, src\register.reg, src\Unregister.reg -Algorithm SHA256
+```
+
+| File | SHA-256 |
+| --- | --- |
+| `tools/setup_tool.py` | `4c8b6136130875d6d2b3aa25476d68fed5ba0539eefd285ba24a49565a9911a2` |
+| `tools/uninstall.py` | `cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73` |
+| `tools/usbkey.py` | `72a2927880dc18cfd35bb5e22b89e29d36e8b41340a507102e0537aadb060d5f` |
+| `src/register.reg` | `4e0a52e607535adf2dcb21b803f1becc95bf50e66b3d08cad5933790b0608938` |
+| `src/Unregister.reg` | `99e574623b840689726e885b15114f76b7652d7f9d85346cc6e191968704a4b5` |
+
+What this does and does not tell you:
+
+- It shows that your copy is complete and unchanged: not corrupted, not repackaged, not edited
+  by someone else, as long as you got it from the official repository.
+- It is **not** protection against a modified fork. Whoever changes the code can change the
+  check and the hashes as well, and the license allows forks. The check helps you notice
+  accidental or unannounced changes. The safeguard against malicious copies is where you
+  download from: <https://github.com/LeonTheFVN/usbkey-repo>.
+- If you want to be sure, read the scripts. They are short.
+- The DLL is not listed: a build is not byte-for-byte reproducible. You build it yourself from the
+  source that was just checked.
+- These values are refreshed whenever one of those files changes. If a hash does not match, check
+  that your copy is the latest download first.
 
 ## The USB Key Tool
 
@@ -167,39 +218,6 @@ Afterwards you sign in with your normal Windows password, exactly as before, and
 is back to the "set up for the first time" state. It leaves Python and the `cryptography`
 package installed. Run `uninstall.py` from the downloaded folder, not from inside
 `C:\ProgramData\UsbKeyLogin`, because that folder is deleted.
-
-## Verifying the files
-
-These are the files that ask for administrator rights, or that Windows asks you to approve as
-administrator. Before you run them, you can check that your copy matches the ones published here.
-In PowerShell, from the folder you extracted the ZIP into:
-
-```
-Get-FileHash tools\setup_tool.py, tools\uninstall.py, tools\usbkey.py, src\register.reg, src\Unregister.reg -Algorithm SHA256
-```
-
-The SHA-256 hashes of the files in the **Download ZIP** archive are:
-
-| File | SHA-256 |
-| --- | --- |
-| `tools/setup_tool.py` | `5631b87675bf302ac7d0ae94c2e9b6c2db2e182acf671bcecdee0429ec411e85` |
-| `tools/uninstall.py` | `cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73` |
-| `tools/usbkey.py` | `72a2927880dc18cfd35bb5e22b89e29d36e8b41340a507102e0537aadb060d5f` |
-| `src/register.reg` | `4e0a52e607535adf2dcb21b803f1becc95bf50e66b3d08cad5933790b0608938` |
-| `src/Unregister.reg` | `99e574623b840689726e885b15114f76b7652d7f9d85346cc6e191968704a4b5` |
-
-What this does and does not tell you:
-
-- It shows that your download is unchanged: not corrupted, and not swapped by a mirror or a
-  repackaged copy.
-- It does **not** protect against changes made in this repository itself, because the hashes are
-  stored next to the files. If you want to be sure, read the scripts. They are short.
-- The hashes are for the ZIP download. If you clone with Git on Windows, line-ending conversion
-  can change the hashes without changing what the files do.
-- The DLL is not listed: a build is not byte-for-byte reproducible. Build it yourself from the
-  source here.
-- These values are refreshed whenever one of those files changes. If a hash does not match,
-  check that your copy is the latest download first.
 
 ## Security model and limits
 
