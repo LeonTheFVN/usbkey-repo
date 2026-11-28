@@ -115,7 +115,7 @@ Get-FileHash tools\setup_tool.py, tools\uninstall.py, tools\usbkey.py, src\regis
 
 | File | SHA-256 |
 | --- | --- |
-| `tools/setup_tool.py` | `475621ede149eec72649ab49a21d4fee443f7b684e7b8f55208cb31e05e57ce8` |
+| `tools/setup_tool.py` | `6c50474dafdde321c8778784e0433932a0cf472f7cb6f57e846e0d091f0e94aa` |
 | `tools/uninstall.py` | `cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73` |
 | `tools/usbkey.py` | `72a2927880dc18cfd35bb5e22b89e29d36e8b41340a507102e0537aadb060d5f` |
 | `src/register.reg` | `4e0a52e607535adf2dcb21b803f1becc95bf50e66b3d08cad5933790b0608938` |
