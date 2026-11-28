@@ -429,7 +429,8 @@ def main():
             input("Press Enter to close.")
             return
     if not is_admin():
-        print("Administrator rights are needed. Asking Windows for them ...")
+        print("Administrator rights are needed. Windows will ask for them next.")
+        input("Press Enter to continue: ")
         if not relaunch_as_admin():
             print("Windows did not give administrator rights. Nothing was changed.")
             input("Press Enter to close.")
