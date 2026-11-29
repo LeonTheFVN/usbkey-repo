@@ -377,9 +377,9 @@ OFFICIAL_REPO = "https://github.com/LeonTheFVN/usbkey-repo"
 # Checksums of the files this repository ships (written by tools/update_hashes.py).
 # BEGIN HASHES
 EXPECTED_HASHES = {
-    "src/CSampleCredential.cpp": "3742531ea334f33032016589eb3f54cf81ba95a3cbaa553ac63e4d89562ac498",
+    "src/CSampleCredential.cpp": "b0e8031f823303b299a8ae70112b30cdaaa167c20f0f212dcfd26fe421d94671",
     "src/CSampleCredential.h": "98a844cf88c746dca655fbe13c2f3d305948a234775bce34d704a8e9e5bfdb4b",
-    "src/CSampleProvider.cpp": "3bb44fa4b7a8cd8756b7715a26dfb4c06e10cc4b8b241a8f734ec06591580894",
+    "src/CSampleProvider.cpp": "8cd378f9a9e23e4dd500de08b970fb4ebb551f9e167f2d6a749d38b5918d7107",
     "src/CSampleProvider.h": "f0179ab869670fc4d9db67425c838f44de44f504263236cd18f139500a31aa5e",
     "src/Dll.cpp": "f4f17cf4d9b2a3f1306c766edc7c94177ac7818fe3681368f0d48d1bed6f5a3c",
     "src/Dll.h": "b92b42c4f1f5db7e53521775baa54ea1cf9bf16fabd9526bb0c512ce558478e3",
@@ -387,7 +387,7 @@ EXPECTED_HASHES = {
     "src/SampleV2CredentialProvider.vcxproj": "9400f3f446ab83e43d2a381ca3eb25016c01b422dfe0da13f44a6f6a88e82826",
     "src/SampleV2CredentialProvider.vcxproj.filters": "6515e75d64444cc177cf6647e8575b75d77cde45937100913bf62bde9885e85a",
     "src/Unregister.reg": "99e574623b840689726e885b15114f76b7652d7f9d85346cc6e191968704a4b5",
-    "src/UsbKey.h": "4a27d75aa41f06880f4da233e6722e86951846e37670278bb9db0cdfed995c42",
+    "src/UsbKey.h": "a3e8b040b6b92e3cbbec40623ad647d5d513fddfed0af92866b815be98fb3a25",
     "src/common.h": "62247ecde72907b07d73b5fcf01c27b7cc620e5a727d0767ef95c31c15783591",
     "src/guid.cpp": "85a27241a904ca86ae95d6b62312daa6ce833806e14c4dff768ebe6d80cbb9be",
     "src/guid.h": "965f34bd2254b1ec9d10a3ec21c8e0edec57000f1642cd1a52080292268921ba",
