@@ -49,6 +49,7 @@ instead of typing.
 - A **master toggle** can switch the feature off, and **master hide** can keep the tile out of
   sight, for every account at once, without removing anything.
 - The normal **Password** sign-in option always stays available next to the tile.
+- Everything stays on your computer. See [Privacy](#privacy-nothing-leaves-your-computer).
 
 ## What's in the repository
 
@@ -95,10 +96,6 @@ instead of typing.
 is already installed, it asks whether to rebuild and install the new build. Answer `y`. If it says
 the old DLL is still in use, restart the computer and run it once more.
 
-**Coming from the first version?** That version still used Microsoft's sample GUID. Run
-`tools\uninstall.py` from this version first (it also removes the old registration), restart,
-then run `tools\setup_tool.py`.
-
 ## Verifying the files
 
 When you run `tools\setup_tool.py`, it first compares every source file, `usbkey.py` and
@@ -123,7 +120,7 @@ Get-FileHash tools\setup_tool.py, tools\uninstall.py, tools\usbkey.py, src\regis
 
 | File | SHA-256 |
 | --- | --- |
-| `tools/setup_tool.py` | `28d67960975e225c76d402d9dfdccc6005b6fd746e68802f7d876d7bfd198068` |
+| `tools/setup_tool.py` | `794cccdffc04402108d7fb479b53a794e31a5a944032335ab9248b3143cee4b8` |
 | `tools/uninstall.py` | `721c2b033bd04db84e2d9fe7d48c97013f961949a6116aecd7c75d864532e926` |
 | `tools/usbkey.py` | `36eadd5538c6b2f7039493d38ae0ee34982a3c0e09604b1b7c6be43ca70effe2` |
 | `src/register.reg` | `4e0a52e607535adf2dcb21b803f1becc95bf50e66b3d08cad5933790b0608938` |
@@ -235,10 +232,6 @@ icacls C:\ProgramData\UsbKeyLogin /inheritance:r
 preferred tile when no enrolled drive is attached. If a name matches no account on the computer,
 no tile is shown for it and the normal sign-in works.
 
-**Coming from version 1?** Its keys were stored directly in `keys\`. The setup tool (and the USB Key
-Tool when it starts) moves them into the folder of the account named in `account.txt`, so
-run `tools\setup_tool.py` once after updating.
-
 ## Uninstall
 
 Run `tools\uninstall.py` from your copy of the repository (double-click it, or
@@ -259,10 +252,37 @@ is back to the "set up for the first time" state. It leaves Python and the `cryp
 package installed. Run `uninstall.py` from the downloaded folder, not from inside
 `C:\ProgramData\UsbKeyLogin`, because that folder is deleted.
 
+## Privacy: nothing leaves your computer
+
+This project does not collect, send or store your account name or password anywhere but your own
+computer. There is no server, no account, no telemetry and no update check.
+
+- **Where things live.** Your password is encrypted (AES-256-GCM) and kept in
+  `C:\ProgramData\UsbKeyLogin\keys\`, in a folder only administrators and SYSTEM can open.
+  The key that decrypts it is the `unlock.key` file on your drive. Both stay with you.
+- **No network code.** The lock-screen DLL and the USB Key Tool contain no networking at all. You
+  don't have to take my word for it: search `src\` and `tools\` for `socket`, `http`, `urllib`,
+  `winhttp` or `wininet` and you will find nothing that connects anywhere. The only link in the
+  code is the official repository address, which is printed on screen and never opened.
+- **The one download.** `setup_tool.py` runs `pip install cryptography` if that package is
+  missing. That fetches a well-known library from PyPI. Nothing about you is sent beyond what pip
+  itself does. You can install it yourself first with `python -m pip install cryptography`.
+- **The log.** `log.txt` records what the lock screen did and the account names it saw. It never
+  contains a password, and it stays on the computer.
+- **Check it yourself.** All the code is in this repository and short enough to read. The
+  checksums let you confirm that what you run is what is published here. To be sure, run it in a
+  virtual machine first, and block its network if you like. It works the same offline.
+
+The honest limit: this is about what the project does, not about what it cannot do. Anyone who
+has both your computer and an enrolled drive can sign in as you. See the next section.
+
 ## Security model and limits
 
 - **Whoever has the computer plus an attached enrolled drive can sign in as you.** Treat the drive
   like a house key and don't leave it attached when you walk away.
+- **The drive must be attached before the lock screen loads.** The lock screen looks for the drive
+  once, when it appears. If it isn't there at that moment, the key is not used, and plugging it
+  in afterwards does nothing until the lock screen is shown again (Win + L).
 - The scan accepts removable **and fixed** drives (never the Windows drive), so a permanently
   attached external disk can act as the switch. That is convenient, and it also means leaving
   that disk attached leaves the computer unlocked.
@@ -273,6 +293,14 @@ package installed. Run `uninstall.py` from the downloaded folder, not from insid
 - The master toggle hides the option on the lock screen. It is not encryption: the keys stay on
   the drive and on the computer, and anyone with administrator rights can switch it back on.
 - The password is decrypted in memory inside the logon process, and wiped afterwards.
+- **Why administrator rights, and why the folder is locked.** The USB Key Tool, its data folder
+  and the lock-screen DLL are all things a sign-in depends on. If an ordinary program running as
+  you could change them, it could read the encrypted password, swap the keys, change which account
+  the tile signs in to, or replace the tool with a fake. So installing needs administrator rights,
+  the data folder only allows administrators and SYSTEM, and the tool's shortcut always starts it
+  as administrator. The password and its key are also kept in two places (the blob on the computer,
+  `unlock.key` on the drive), so stealing only one of them is not enough. The limit: malware that
+  already runs **as administrator** can undo all of this. Nothing here protects against that.
 - Only passwords for **local sign-in** are handled. Use your account password, not a Windows
   Hello PIN: a PIN can't be submitted this way.
 
@@ -316,3 +344,14 @@ Based on the V2 Credential Provider sample from Microsoft's `Windows-classic-sam
 repository. Files derived from it keep Microsoft's copyright notices and remain under Microsoft's
 MIT license. The original parts of this project (`UsbKey.h`, the tools in `tools\` and my
 changes) are released under the MIT License, see `LICENSE`.
+
+**Forks and copies.** The MIT license lets anyone copy and change this project, including
+publishing their own version, and it requires them to keep the copyright notice in `LICENSE` and
+Microsoft's notices. Software can't enforce that, so here is how to tell the original from a copy:
+- The official repository is <https://github.com/LeonTheFVN/usbkey-repo>. Check the address
+  before you run anything from a copy.
+- A GitHub fork says "forked from" under its name, and the commit history with its dates shows
+  where the code came from.
+- The built-in checksums only prove that a copy matches *its own* list. Someone who changes the
+  code can change the list too, so they do not prove who published it.
+- Whatever version you run, read the code before you run it as administrator.
