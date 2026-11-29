@@ -377,9 +377,9 @@ OFFICIAL_REPO = "https://github.com/LeonTheFVN/usbkey-repo"
 # Checksums of the files this repository ships (written by tools/update_hashes.py).
 # BEGIN HASHES
 EXPECTED_HASHES = {
-    "src/CSampleCredential.cpp": "4ff1b90c37d8a387b7b4a8d2c8d2df3f657550883d88554c39b8189a3bd260b1",
+    "src/CSampleCredential.cpp": "3742531ea334f33032016589eb3f54cf81ba95a3cbaa553ac63e4d89562ac498",
     "src/CSampleCredential.h": "98a844cf88c746dca655fbe13c2f3d305948a234775bce34d704a8e9e5bfdb4b",
-    "src/CSampleProvider.cpp": "77fcd325b85b00c07907600a429c1b0c65ca4d1380a2b39a34cf8e438fe2d65e",
+    "src/CSampleProvider.cpp": "3bb44fa4b7a8cd8756b7715a26dfb4c06e10cc4b8b241a8f734ec06591580894",
     "src/CSampleProvider.h": "f0179ab869670fc4d9db67425c838f44de44f504263236cd18f139500a31aa5e",
     "src/Dll.cpp": "f4f17cf4d9b2a3f1306c766edc7c94177ac7818fe3681368f0d48d1bed6f5a3c",
     "src/Dll.h": "b92b42c4f1f5db7e53521775baa54ea1cf9bf16fabd9526bb0c512ce558478e3",
@@ -387,7 +387,7 @@ EXPECTED_HASHES = {
     "src/SampleV2CredentialProvider.vcxproj": "9400f3f446ab83e43d2a381ca3eb25016c01b422dfe0da13f44a6f6a88e82826",
     "src/SampleV2CredentialProvider.vcxproj.filters": "6515e75d64444cc177cf6647e8575b75d77cde45937100913bf62bde9885e85a",
     "src/Unregister.reg": "99e574623b840689726e885b15114f76b7652d7f9d85346cc6e191968704a4b5",
-    "src/UsbKey.h": "02191fc860dd5ae1eff2401162f9b4bbcf58b149eda180604b8ac36b3c376617",
+    "src/UsbKey.h": "4a27d75aa41f06880f4da233e6722e86951846e37670278bb9db0cdfed995c42",
     "src/common.h": "62247ecde72907b07d73b5fcf01c27b7cc620e5a727d0767ef95c31c15783591",
     "src/guid.cpp": "85a27241a904ca86ae95d6b62312daa6ce833806e14c4dff768ebe6d80cbb9be",
     "src/guid.h": "965f34bd2254b1ec9d10a3ec21c8e0edec57000f1642cd1a52080292268921ba",
@@ -399,7 +399,7 @@ EXPECTED_HASHES = {
     "src/samplev2credentialprovider.def": "bf5491433136793ee09b238bc15b1d96c292571ff3e31777e6ee857388862f2b",
     "src/tileimage.bmp": "95b6215dedab7334b60a01326bb9805ab678d59a782e550377b33e6929499f1d",
     "tools/uninstall.py": "cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73",
-    "tools/usbkey.py": "72a2927880dc18cfd35bb5e22b89e29d36e8b41340a507102e0537aadb060d5f",
+    "tools/usbkey.py": "36eadd5538c6b2f7039493d38ae0ee34982a3c0e09604b1b7c6be43ca70effe2",
 }
 # END HASHES
 
