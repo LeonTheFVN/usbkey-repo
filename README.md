@@ -115,9 +115,9 @@ Get-FileHash tools\setup_tool.py, tools\uninstall.py, tools\usbkey.py, src\regis
 
 | File | SHA-256 |
 | --- | --- |
-| `tools/setup_tool.py` | `6c50474dafdde321c8778784e0433932a0cf472f7cb6f57e846e0d091f0e94aa` |
+| `tools/setup_tool.py` | `15b39579d6fb5d0ce4514df1e78ce8773d307259c99bef72ae2f9d3c489f0555` |
 | `tools/uninstall.py` | `cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73` |
-| `tools/usbkey.py` | `72a2927880dc18cfd35bb5e22b89e29d36e8b41340a507102e0537aadb060d5f` |
+| `tools/usbkey.py` | `9e4cab8942ea211f6e2360882bed229660a461d5b6e818c014a439beb6245390` |
 | `src/register.reg` | `4e0a52e607535adf2dcb21b803f1becc95bf50e66b3d08cad5933790b0608938` |
 | `src/Unregister.reg` | `99e574623b840689726e885b15114f76b7652d7f9d85346cc6e191968704a4b5` |
 
@@ -150,12 +150,20 @@ The tool handles your password, so it is **administrator protected**:
 Options:
 
 1. Enroll a drive (creates its key and stores the encrypted password)
-2. Update the stored password for enrolled drives that are attached
+2. Update the stored password for enrolled drives that are attached (same drive list as below)
 3. Revoke a key (deletes its blob and, if the drive is attached, its `unlock.key`)
 4. List enrolled keys, the master toggle state, and test attached drives
 5. Choose the account for the lock screen (pick from a list of the accounts on the computer)
 6. Master toggle, decides whether the key login option appears or not
 7. Quit
+
+
+**Choosing drives.** Enrolling, updating and revoking show a list of the attached drives with their
+letter, label, type and size. Sizes use the manufacturer's units (a "2 TB" drive shows about
+2000 GB; Windows Explorer counts in binary and shows about 1.8 TB for the same drive). Type a number or
+a drive letter to select or unselect a drive (selected ones get a `*`), `a` selects all (update
+only lists enrolled drives), `c` continues with the selection, and Enter cancels.
+
 
 ### The master toggle
 
