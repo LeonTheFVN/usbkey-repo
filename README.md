@@ -301,8 +301,11 @@ has both your computer and an enrolled drive can sign in as you. See the next se
   as administrator. The password and its key are also kept in two places (the blob on the computer,
   `unlock.key` on the drive), so stealing only one of them is not enough. The limit: malware that
   already runs **as administrator** can undo all of this. Nothing here protects against that.
-- Only passwords for **local sign-in** are handled. Use your account password, not a Windows
-  Hello PIN: a PIN can't be submitted this way.
+- Only your account **password** is handled, never a Windows Hello PIN or fingerprint. For a
+  **Microsoft account**, enter your Microsoft account password (the one you use to sign in online),
+  not the PIN. This worked on the one Microsoft-account laptop I tested. If Windows is set to allow
+  only Windows Hello sign-in (a "passwordless" setting under Settings, Accounts, Sign-in options),
+  the password sign-in may be unavailable, and then this tile cannot sign you in.
 
 ## If sign-in breaks
 
