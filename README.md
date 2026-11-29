@@ -34,12 +34,20 @@ instead of typing.
 - The **USB Key Tool** (`tools/usbkey.py`) enrolls drives. Each drive gets its own random 256-bit
   key, saved as `unlock.key` in the drive's root folder. Your account password is encrypted with
   AES-256-GCM under that key and stored on the computer as
-  `C:\ProgramData\UsbKeyLogin\keys\<name>.blob`.
+  `C:\ProgramData\UsbKeyLogin\keys\<account>\<name>.blob`. Every account has its own folder
+  of keys and its own password.
 - At the lock screen, the DLL scans attached drives for `unlock.key` files and tries each one
-  against each stored blob. On a match it fills in the password, makes the tile the default and
-  asks Windows to sign in. In my testing Windows still waited for a click on **Sign in**.
+  against the stored blobs. On a match it fills in that account's password, makes the tile the
+  default and asks Windows to sign in. In my testing Windows still waited for a click on **Sign in**.
+- **Several drives** can be enrolled at once from a drive list, each with its own key. Any one of
+  them opens the tile.
 - **Revoking** a drive deletes its blob, so its `unlock.key` no longer opens anything. Other
   drives are unaffected.
+- **Several accounts** can each have their own drives and password. The tool edits one account at
+  a time ("Currently editing" at the top of the menu; option 5 switches). A drive belongs to one
+  account. The tile signs in to the account whose drive is attached.
+- A **master toggle** can switch the feature off, and **master hide** can keep the tile out of
+  sight, for every account at once, without removing anything.
 - The normal **Password** sign-in option always stays available next to the tile.
 
 ## What's in the repository
@@ -78,8 +86,8 @@ instead of typing.
      the screen so it can confirm that the new login option loaded.
    - **m (manual):** it prints the steps that are still missing; see "Manual setup" below.
 6. **Enroll a drive.** Press the Windows key, type `USB Key`, open **USB Key Tool**, choose
-   **1** and follow the prompts. The first time, it asks which account the lock-screen tile
-   should sign in to, and the password you enter must be that account's.
+   **1** and follow the prompts. The first time, it asks which account the keys are for, and the
+   password you enter must be that account's.
 7. Lock the screen (Win + L) with the drive attached. The tile says `Stick check: OK` and fills
    in your password. Click **Sign in**.
 
@@ -149,21 +157,20 @@ The tool handles your password, so it is **administrator protected**:
 
 Options:
 
-1. Enroll a drive (creates its key and stores the encrypted password)
-2. Update the stored password for enrolled drives that are attached (same drive list as below)
-3. Revoke a key (deletes its blob and, if the drive is attached, its `unlock.key`)
-4. List enrolled keys, the master toggle state, and test attached drives
-5. Choose the account for the lock screen (pick from a list of the accounts on the computer)
-6. Master toggle, decides whether the key login option appears or not
-7. Quit
-
+1. Enroll one or more drives (creates a key for each and stores the encrypted password)
+2. Update the stored password on enrolled drives that are attached
+3. Revoke drives (deletes the blob and, if the drive is attached, its `unlock.key`)
+4. List every account with its enrolled keys, which of them are attached, and the toggle states
+5. Switch the account you are editing (pick from the accounts on the computer; each has its own keys and password)
+6. Master toggle, decides whether the key login option appears or not (shows its current state)
+7. Master hide, only show the option when a key is attached (shows its current state)
+8. Quit
 
 **Choosing drives.** Enrolling, updating and revoking show a list of the attached drives with their
 letter, label, type and size. Sizes use the manufacturer's units (a "2 TB" drive shows about
 2000 GB; Windows Explorer counts in binary and shows about 1.8 TB for the same drive). Type a number or
 a drive letter to select or unselect a drive (selected ones get a `*`), `a` selects all (update
 only lists enrolled drives), `c` continues with the selection, and Enter cancels.
-
 
 ### The master toggle
 
@@ -173,6 +180,22 @@ keys stay exactly as they are, and turning it on again brings everything back. I
 the next time the lock screen appears. Only administrators can change it.
 
 From an administrator Command Prompt you can also run `python usbkey.py on`, `off` or `toggle`.
+
+### Master hide
+
+Option 7 is a different thing from the master toggle. The master toggle switches the whole feature
+off. Master hide leaves it on but keeps it out of sight: the USB option is only shown while an
+enrolled drive is attached **and** the last sign-in with it did not fail. With no drive, or after a
+rejected sign-in (for example an out-of-date password), the lock screen shows only your normal
+password or PIN option. That is the cleaner failsafe, and nobody walking past sees that a USB
+sign-in exists.
+
+- Leave master hide **off** while testing, so you can see the option appear. Turn it on when you are
+  happy with it.
+- Insert the drive **before** the lock screen appears. With master hide on, plugging it in later does
+  not bring the option back until the lock screen is shown again (Win + L).
+- Unplugging the drive clears a failure, so the next time you insert it, it gets a fresh try.
+- Master hide is a convenience, not a lock: anyone with administrator rights can switch it off.
 
 ## Manual setup
 
@@ -206,10 +229,15 @@ icacls C:\ProgramData\UsbKeyLogin /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:
 icacls C:\ProgramData\UsbKeyLogin /inheritance:r
 ```
 
-**Choosing the account.** Use the tool's option 5. It saves the account name to
-`C:\ProgramData\UsbKeyLogin\account.txt` (one line, matched exactly, ignoring case). You can
-also write that file yourself, as `username` or `COMPUTER\username`. If the name does not match
-an account on the computer, no tile is shown and the normal sign-in works.
+**Choosing the account.** Use the tool's option 5. It saves the account you are editing to
+`C:\ProgramData\UsbKeyLogin\account.txt` (one line, ignoring case), and its keys live in
+`C:\ProgramData\UsbKeyLogin\keys\<username>\`. At the lock screen that account is also the
+preferred tile when no enrolled drive is attached. If a name matches no account on the computer,
+no tile is shown for it and the normal sign-in works.
+
+**Coming from version 1?** Its keys were stored directly in `keys\`. The setup tool (and the USB Key
+Tool when it starts) moves them into the folder of the account named in `account.txt`, so
+run `tools\setup_tool.py` once after updating.
 
 ## Uninstall
 
@@ -259,8 +287,18 @@ package installed. Run `uninstall.py` from the downloaded folder, not from insid
 
 - Windows still asks for a click on **Sign in** even though the code requests auto sign-in.
 - The tile is named "USB Key Login (test)".
-- One account per computer: the tile signs in to the account chosen with option 5, so all enrolled
-  drives hold that account's password.
+- A drive belongs to one account. To move it to another account, revoke it first, then enroll it
+  there.
+- The user name is used for the key folder, without the domain, so two accounts with the same name
+  on different domains would share one. Names with unusual characters are stored with `_` in
+  their place.
+- When someone is signed in and the screen is locked, the tile is only offered if that person is the
+  chosen account. Another account's locked session shows the normal sign-in only.
+- After you switch to another account on the sign-in screen, its tile is not offered until that
+  account has signed in once (while another account is signed in, only that account's tile is
+  considered). The first sign-in uses the normal password; after that, locking and unlocking uses
+  the key. This also means a stranger switching to your account at the keyboard does not get
+  the key tile.
 - The log file grows forever and contains account names (never passwords).
 - If you change the provider's GUID, change it in `src\guid.h`, `src\register.reg`,
   `src\Unregister.reg`, `tools\setup_tool.py` and `tools\uninstall.py`.
