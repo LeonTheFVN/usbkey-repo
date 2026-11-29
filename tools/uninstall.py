@@ -122,6 +122,27 @@ def delete_data_folder():
     print("  deleted " + BASE)
 
 
+def leftovers(pending_dll):
+    """Everything this project put on the computer that is still there. Empty = clean.
+    A DLL that is scheduled for deletion at the restart is reported separately."""
+    left = []
+    access = winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+    for guid in [PROVIDER_GUID] + LEGACY_GUIDS:
+        for sub in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers" + "\\" + guid,
+                    r"SOFTWARE\Classes\CLSID" + "\\" + guid):
+            try:
+                winreg.CloseKey(winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, sub, 0, access))
+                left.append("registry key HKLM\\" + sub)
+            except OSError:
+                pass
+    if os.path.isfile(dll_path()) and not pending_dll:
+        left.append(dll_path())
+    if os.path.isdir(BASE):
+        left.append(BASE)
+    left.extend(shortcut_paths())
+    return left
+
+
 def ask(prompt):
     return input(prompt).strip().lower()
 
@@ -185,7 +206,22 @@ def main():
                 except OSError as e:
                     print("  could not delete %s (%s)" % (k, e))
 
-    print("\nDone. Restart the computer to finish" + (" (the DLL is deleted during the restart)." if pending else "."))
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    print("\nChecking that nothing is left ...")
+    left = leftovers(pending)
+    if left:
+        print("These are still there:")
+        for item in left:
+            print("  " + item)
+        print("\nDo not delete the repository folder yet. Run this uninstall again, or remove those by hand.")
+    elif pending:
+        print("Everything is gone except the DLL, which Windows deletes during the next restart.")
+        print("\nRestart the computer. After that you are free to delete this folder:")
+        print("  " + repo)
+    else:
+        print("Nothing is left: registry, DLL, data folder and shortcuts are all gone.")
+        print("\nYou are now free to delete this folder:")
+        print("  " + repo)
 
 
 if __name__ == "__main__":
@@ -195,4 +231,4 @@ if __name__ == "__main__":
         print("\nUninstall failed: %s" % e)
         print("It is safe to run it again.")
     if is_admin():
-        input("\nPress Enter to close.")
+        input("\nPress Enter to finish.")

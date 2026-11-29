@@ -398,7 +398,7 @@ EXPECTED_HASHES = {
     "src/resources.rc": "7dea10560e441248361bbf62f05e6ce1708f7753507e7eb7c1236137f76a5a2b",
     "src/samplev2credentialprovider.def": "bf5491433136793ee09b238bc15b1d96c292571ff3e31777e6ee857388862f2b",
     "src/tileimage.bmp": "95b6215dedab7334b60a01326bb9805ab678d59a782e550377b33e6929499f1d",
-    "tools/uninstall.py": "cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73",
+    "tools/uninstall.py": "721c2b033bd04db84e2d9fe7d48c97013f961949a6116aecd7c75d864532e926",
     "tools/usbkey.py": "36eadd5538c6b2f7039493d38ae0ee34982a3c0e09604b1b7c6be43ca70effe2",
 }
 # END HASHES
