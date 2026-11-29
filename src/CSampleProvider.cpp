@@ -16,6 +16,30 @@
 #include "CSampleProvider.h"
 #include "CSampleCredential.h"
 #include "guid.h"
+#include <wtsapi32.h>
+#pragma comment(lib, "wtsapi32.lib")
+
+// Qualified name of the account the current tile belongs to (see _EnumerateCredentials).
+static std::wstring s_tileAccount;
+
+// When a session already has a user (a locked session being unlocked, or the sign-in screen that
+// Windows shows over it), only that account may get the tile. Otherwise our tile for another
+// account would take over the default.
+// If the session's user cannot be found, this answers true, which is the old behaviour.
+static bool UsbIsSessionUser(PCWSTR qualified)
+{
+    DWORD session = 0;
+    if (!ProcessIdToSessionId(GetCurrentProcessId(), &session)) return true;
+    LPWSTR user = nullptr;
+    DWORD bytes = 0;
+    if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, session, WTSUserName, &user, &bytes) || user == nullptr)
+    {
+        return true;
+    }
+    bool ok = (user[0] == L'\0') || UsbAccountMatches(qualified, user);
+    WTSFreeMemory(user);
+    return ok;
+}
 
 CSampleProvider::CSampleProvider():
     _cRef(1),
@@ -101,17 +125,46 @@ HRESULT CSampleProvider::SetSerialization(
 
 // Called by LogonUI to give you a callback.  Providers often use the callback if they
 // some event would cause them to need to change the set of tiles that they enumerated.
+// We keep the callback so that, in hide mode, a rejected sign-in can make LogonUI ask for the
+// tiles again (UsbNotifyChanged below) and the tile can disappear.
+static ICredentialProviderEvents* s_pEvents = nullptr;
+static UINT_PTR s_upAdviseContext = 0;
+
 HRESULT CSampleProvider::Advise(
-    _In_ ICredentialProviderEvents * /*pcpe*/,
-    _In_ UINT_PTR /*upAdviseContext*/)
+    _In_ ICredentialProviderEvents *pcpe,
+    _In_ UINT_PTR upAdviseContext)
 {
-    return E_NOTIMPL;
+    if (s_pEvents != nullptr)
+    {
+        s_pEvents->Release();
+        s_pEvents = nullptr;
+    }
+    s_pEvents = pcpe;
+    if (s_pEvents != nullptr)
+    {
+        s_pEvents->AddRef();
+    }
+    s_upAdviseContext = upAdviseContext;
+    return S_OK;
+}
+
+void UsbNotifyChanged()
+{
+    if (s_pEvents != nullptr)
+    {
+        s_pEvents->CredentialsChanged(s_upAdviseContext);
+    }
 }
 
 // Called by LogonUI when the ICredentialProviderEvents callback is no longer valid.
 HRESULT CSampleProvider::UnAdvise()
 {
-    return E_NOTIMPL;
+    if (s_pEvents != nullptr)
+    {
+        s_pEvents->Release();
+        s_pEvents = nullptr;
+    }
+    return S_OK;
 }
 
 // Called by LogonUI to determine the number of fields in your tiles.  This
@@ -186,8 +239,22 @@ HRESULT CSampleProvider::GetCredentialCount(
         return S_OK;
     }
 
-    bool stick = UsbKeyCheck();
+    bool stick = UsbKeyCheck(s_tileAccount.c_str());
     UsbLog(stick ? "GetCredentialCount: stick ok" : "GetCredentialCount: no stick");
+    if (!stick)
+    {
+        UsbSignInFailed() = false;   // drive removed: a fresh drive gets a fresh try
+    }
+    if (UsbHideMode() && (!stick || UsbSignInFailed()))
+    {
+        // Hide mode: no matching drive, or the last attempt failed. Show nothing, so the
+        // normal password or PIN option is all that is left.
+        *pdwCount = 0;
+        *pdwDefault = CREDENTIAL_PROVIDER_NO_DEFAULT;
+        *pbAutoLogonWithDefault = FALSE;
+        UsbLog("GetCredentialCount: hide mode, no tile");
+        return S_OK;
+    }
     *pdwDefault = stick ? 0 : CREDENTIAL_PROVIDER_NO_DEFAULT;
     *pbAutoLogonWithDefault = FALSE;
     if (stick && !UsbAutoTried())
@@ -254,47 +321,104 @@ void CSampleProvider::_ReleaseEnumeratedCredentials()
     }
 }
 
+// Which account's tile is shown. Each account has its own keys, so the tile belongs to the
+// account whose attached drive opens one of its keys. Order of preference:
+//   1. an account that has a key opened by a drive that is attached right now,
+//   2. the account chosen in the tool (account.txt), if it has keys,
+//   3. any account that has keys,
+//   4. nothing enrolled at all: the chosen account, or the first one if none was chosen.
+// With someone signed in to this session, only that person's account is considered.
 HRESULT CSampleProvider::_EnumerateCredentials()
 {
     HRESULT hr = E_UNEXPECTED;
-    if (_pCredProviderUserArray != nullptr)
+    s_tileAccount.clear();
+    if (_pCredProviderUserArray == nullptr) return hr;
+
+    DWORD dwUserCount = 0;
+    _pCredProviderUserArray->GetCount(&dwUserCount);
+    std::wstring want = UsbWantedAccount();
+
+    std::vector<std::wstring> names(dwUserCount);
+    std::vector<bool> eligible(dwUserCount, false);
+    int live = -1, wanted = -1, anyKeys = -1, firstEligible = -1;
+    bool anyEnrolled = false;
+
+    for (DWORD i = 0; i < dwUserCount; i++)
     {
-        DWORD dwUserCount = 0;
-        _pCredProviderUserArray->GetCount(&dwUserCount);
-        std::wstring want = UsbWantedAccount();
-
-        for (DWORD i = 0; i < dwUserCount && _pCredential == nullptr; i++)
+        ICredentialProviderUser* pCredUser = nullptr;
+        if (FAILED(_pCredProviderUserArray->GetAt(i, &pCredUser))) continue;
+        PWSTR pszName = nullptr;
+        pCredUser->GetStringValue(PKEY_Identity_QualifiedUserName, &pszName);
+        pCredUser->Release();
+        UsbLog("user seen:");
+        UsbLogW(pszName);
+        if (pszName != nullptr)
         {
-            ICredentialProviderUser* pCredUser = nullptr;
-            if (FAILED(_pCredProviderUserArray->GetAt(i, &pCredUser))) continue;
-
-            PWSTR pszName = nullptr;
-            pCredUser->GetStringValue(PKEY_Identity_QualifiedUserName, &pszName);
-            UsbLog("user seen:");
-            UsbLogW(pszName);
-
-            bool match = want.empty() ? (i == 0) : UsbAccountMatches(pszName, want);
-            CoTaskMemFree(pszName);
-
-            if (match)
+            names[i] = pszName;
+            eligible[i] = UsbIsSessionUser(pszName);
+            if (eligible[i])
             {
-                _pCredential = new(std::nothrow) CSampleCredential();
-                if (_pCredential != nullptr)
+                if (firstEligible < 0) firstEligible = (int)i;
+                if (UsbAccountHasKeys(pszName))
                 {
-                    hr = _pCredential->Initialize(_cpus, s_rgCredProvFieldDescriptors, s_rgFieldStatePairs, pCredUser);
-                    if (FAILED(hr))
-                    {
-                        _pCredential->Release();
-                        _pCredential = nullptr;
-                    }
-                }
-                else
-                {
-                    hr = E_OUTOFMEMORY;
+                    anyEnrolled = true;
+                    if (anyKeys < 0) anyKeys = (int)i;
+                    if (live < 0 && UsbKeyCheck(pszName)) live = (int)i;
+                    if (wanted < 0 && !want.empty() && UsbAccountMatches(pszName, want)) wanted = (int)i;
                 }
             }
-            pCredUser->Release();
         }
+        CoTaskMemFree(pszName);
+    }
+
+    int pick = live;
+    if (pick < 0) pick = wanted;
+    if (pick < 0) pick = anyKeys;
+    if (pick < 0 && !anyEnrolled)
+    {
+        if (want.empty())
+        {
+            pick = firstEligible;
+        }
+        else
+        {
+            for (DWORD i = 0; i < dwUserCount && pick < 0; i++)
+            {
+                if (eligible[i] && UsbAccountMatches(names[i].c_str(), want)) pick = (int)i;
+            }
+        }
+    }
+    if (pick < 0)
+    {
+        UsbLog("no account for the tile (not signed in here, or nothing matches)");
+        return hr;
+    }
+
+    ICredentialProviderUser* pCredUser = nullptr;
+    if (SUCCEEDED(_pCredProviderUserArray->GetAt((DWORD)pick, &pCredUser)))
+    {
+        _pCredential = new(std::nothrow) CSampleCredential();
+        if (_pCredential != nullptr)
+        {
+            hr = _pCredential->Initialize(_cpus, s_rgCredProvFieldDescriptors, s_rgFieldStatePairs, pCredUser);
+            if (FAILED(hr))
+            {
+                _pCredential->Release();
+                _pCredential = nullptr;
+            }
+            else
+            {
+                s_tileAccount = names[pick];
+                UsbLog(_cpus == CPUS_UNLOCK_WORKSTATION ? "scenario: unlock" : "scenario: sign-in");
+                UsbLog("tile account:");
+                UsbLogW(names[pick].c_str());
+            }
+        }
+        else
+        {
+            hr = E_OUTOFMEMORY;
+        }
+        pCredUser->Release();
     }
     return hr;
 }

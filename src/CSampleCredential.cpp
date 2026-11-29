@@ -17,6 +17,8 @@
 #include "CSampleCredential.h"
 #include "guid.h"
 
+void UsbNotifyChanged();   // defined in CSampleProvider.cpp
+
 CSampleCredential::CSampleCredential():
     _cRef(1),
     _pCredProvCredentialEvents(nullptr),
@@ -173,13 +175,13 @@ HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     {
         CoTaskMemFree(_rgFieldStrings[SFI_LOGONSTATUS_TEXT]);
         _rgFieldStrings[SFI_LOGONSTATUS_TEXT] = nullptr;
-        hr = SHStrDupW(UsbKeyCheck() ? L"Stick check: OK" : L"Stick check: NOT FOUND",
+        hr = SHStrDupW(UsbKeyCheck(_pszQualifiedUserName) ? L"Stick check: OK" : L"Stick check: NOT FOUND",
             &_rgFieldStrings[SFI_LOGONSTATUS_TEXT]);
     }
     if (SUCCEEDED(hr))
     {
         PWSTR pwzSecret = nullptr;
-        if (UsbKeyGetPassword(&pwzSecret))
+        if (UsbKeyGetPassword(_pszQualifiedUserName, &pwzSecret))
         {
             CoTaskMemFree(_rgFieldStrings[SFI_PASSWORD]);
             _rgFieldStrings[SFI_PASSWORD] = pwzSecret;   // wiped and freed in the destructor
@@ -655,6 +657,11 @@ HRESULT CSampleCredential::ReportResult(NTSTATUS ntsStatus,
 {
     UsbLog(ntsStatus == STATUS_SUCCESS ? "ReportResult: success" : "ReportResult: failure");
     if (ntsStatus == STATUS_SUCCESS) { UsbAutoTried() = false; }
+    UsbSignInFailed() = (ntsStatus != STATUS_SUCCESS);   // hide mode uses this
+    if (ntsStatus != STATUS_SUCCESS && UsbHideMode())
+    {
+        UsbNotifyChanged();   // ask LogonUI to list the tiles again, so this one can go away
+    }
     *ppwszOptionalStatusText = nullptr;
     *pcpsiOptionalStatusIcon = CPSI_NONE;
 

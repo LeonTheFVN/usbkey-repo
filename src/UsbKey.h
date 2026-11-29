@@ -30,6 +30,21 @@ inline bool UsbDisabled()
     return GetFileAttributesW(L"C:\\ProgramData\\UsbKeyLogin\\disabled") != INVALID_FILE_ATTRIBUTES;
 }
 
+// Hide mode: while this file exists the tile is only shown when an enrolled drive is attached and the
+// last sign-in attempt with it did not fail. Otherwise Windows shows only its normal sign-in options.
+inline bool UsbHideMode()
+{
+    return GetFileAttributesW(L"C:\\ProgramData\\UsbKeyLogin\\hide") != INVALID_FILE_ATTRIBUTES;
+}
+
+// Set when a sign-in with the drive was rejected, cleared on success or when the drive is gone.
+// Lives as long as the lock screen process, so a wrong stored password is not retried in a loop.
+inline bool& UsbSignInFailed()
+{
+    static bool failed = false;
+    return failed;
+}
+
 // blob layout (same as the Python script): nonce(12) + ciphertext + tag(16), AAD = "login-v1"
 inline bool UsbDecryptBlob(const std::vector<BYTE>& key, const std::vector<BYTE>& blob,
     std::vector<BYTE>& plain)
@@ -75,9 +90,51 @@ inline bool UsbDecryptBlob(const std::vector<BYTE>& key, const std::vector<BYTE>
     return ok;
 }
 
+// Each account has its own folder of blobs: keys\\<folder>\\*.blob. The folder name is the user
+// name without DOMAIN\\, with every character outside A-Z a-z 0-9 . _ space - replaced by _.
+// usbkey.py builds the same name, so keep the two in step.
+inline std::wstring UsbAccountFolder(const wchar_t* qualified)
+{
+    std::wstring out;
+    if (!qualified) return out;
+    const wchar_t* slash = wcsrchr(qualified, L'\\');
+    std::wstring name(slash ? slash + 1 : qualified);
+    size_t a = 0, b = name.size();
+    while (a < b && (name[a] == L' ' || name[a] == L'\t')) a++;
+    while (b > a && (name[b - 1] == L' ' || name[b - 1] == L'\t')) b--;
+    for (size_t i = a; i < b; i++)
+    {
+        wchar_t c = name[i];
+        bool ok = (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') ||
+            c == L'.' || c == L'_' || c == L' ' || c == L'-';
+        if (ok)
+        {
+            out += c;
+        }
+        else
+        {
+            out += L'_';
+            if (c >= 0xD800 && c <= 0xDBFF && i + 1 < b && name[i + 1] >= 0xDC00 && name[i + 1] <= 0xDFFF) i++;
+        }
+    }
+    if (out.empty() || out == L"." || out == L"..") out = L"_";
+    return out;
+}
+
+// True if this account has at least one enrolled key.
+inline bool UsbAccountHasKeys(const wchar_t* qualified)
+{
+    std::wstring dir = L"C:\\ProgramData\\UsbKeyLogin\\keys\\" + UsbAccountFolder(qualified) + L"\\";
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"*.blob").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    FindClose(h);
+    return true;
+}
+
 // Finds every unlock.key on removable/fixed drives (never the Windows drive), then tries
-// each key against every enrolled blob in the keys folder. True on the first match.
-inline bool UsbTryUnlock(std::vector<BYTE>& plain)
+// each key against every enrolled blob of the given account. True on the first match.
+inline bool UsbTryUnlock(const wchar_t* qualified, std::vector<BYTE>& plain)
 {
     if (UsbDisabled()) return false;   // switched off: touch no drive, decrypt nothing
     wchar_t sysDir[MAX_PATH] = {};
@@ -99,7 +156,7 @@ inline bool UsbTryUnlock(std::vector<BYTE>& plain)
     }
     if (keys.empty()) return false;
 
-    std::wstring dir = L"C:\\ProgramData\\UsbKeyLogin\\keys\\";
+    std::wstring dir = L"C:\\ProgramData\\UsbKeyLogin\\keys\\" + UsbAccountFolder(qualified) + L"\\";
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((dir + L"*.blob").c_str(), &fd);
     bool found = false;
@@ -122,12 +179,12 @@ inline bool UsbTryUnlock(std::vector<BYTE>& plain)
 }
 
 // True only if an enrolled drive is present. The password is wiped at once and never shown.
-inline bool UsbKeyCheck()
+inline bool UsbKeyCheck(const wchar_t* qualified)
 {
     try
     {
         std::vector<BYTE> plain;
-        bool ok = UsbTryUnlock(plain);
+        bool ok = UsbTryUnlock(qualified, plain);
         if (!plain.empty()) SecureZeroMemory(plain.data(), plain.size());
         return ok;
     }
@@ -138,13 +195,13 @@ inline bool UsbKeyCheck()
 }
 
 // Decrypts the stored password into a wide string. Caller wipes and frees it with CoTaskMemFree.
-inline bool UsbKeyGetPassword(PWSTR* ppwsz)
+inline bool UsbKeyGetPassword(const wchar_t* qualified, PWSTR* ppwsz)
 {
     *ppwsz = nullptr;
     try
     {
         std::vector<BYTE> plain;
-        if (!UsbTryUnlock(plain) || plain.empty()) return false;
+        if (!UsbTryUnlock(qualified, plain) || plain.empty()) return false;
 
         int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
             (LPCCH)plain.data(), (int)plain.size(), nullptr, 0);
