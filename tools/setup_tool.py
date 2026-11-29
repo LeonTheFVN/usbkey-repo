@@ -62,8 +62,32 @@ def ensure_cryptography():
         subprocess.check_call([python_exe(), "-m", "pip", "install", "cryptography"])
 
 
+def migrate_keys():
+    """Version 1 kept every key directly in keys\\. Version 2 keeps one folder per account:
+    move the old keys into the folder of the account chosen in the tool (account.txt)."""
+    try:
+        with open(os.path.join(BASE, "account.txt"), "r", encoding="utf-8-sig") as f:
+            account = f.readline().strip()
+    except OSError:
+        return
+    flat = [f for f in os.listdir(KEYS) if f.endswith(".blob") and os.path.isfile(os.path.join(KEYS, f))]
+    if not account or not flat:
+        return
+    import re
+    user = account.split("\\")[-1].strip()
+    folder = re.sub(r"[^A-Za-z0-9._ -]", "_", user)
+    if folder in ("", ".", ".."):
+        folder = "_"
+    dest = os.path.join(KEYS, folder)
+    os.makedirs(dest, exist_ok=True)
+    for f in flat:
+        os.replace(os.path.join(KEYS, f), os.path.join(dest, f))
+    print("  Moved %d existing key(s) into the folder of %s." % (len(flat), account))
+
+
 def install_tool():
     os.makedirs(KEYS, exist_ok=True)
+    migrate_keys()
     os.makedirs(TOOL_DIR, exist_ok=True)
     if not os.path.isfile(SRC):
         raise FileNotFoundError("usbkey.py must be in the same folder as this script: " + SRC)
@@ -375,7 +399,7 @@ EXPECTED_HASHES = {
     "src/samplev2credentialprovider.def": "bf5491433136793ee09b238bc15b1d96c292571ff3e31777e6ee857388862f2b",
     "src/tileimage.bmp": "95b6215dedab7334b60a01326bb9805ab678d59a782e550377b33e6929499f1d",
     "tools/uninstall.py": "cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73",
-    "tools/usbkey.py": "9e4cab8942ea211f6e2360882bed229660a461d5b6e818c014a439beb6245390",
+    "tools/usbkey.py": "72a2927880dc18cfd35bb5e22b89e29d36e8b41340a507102e0537aadb060d5f",
 }
 # END HASHES
 

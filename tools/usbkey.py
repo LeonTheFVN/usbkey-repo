@@ -6,12 +6,25 @@ AAD = b"login-v1"
 KEYS = r"C:\ProgramData\UsbKeyLogin\keys"
 ACCOUNT_FILE = r"C:\ProgramData\UsbKeyLogin\account.txt"
 SWITCH_FILE = r"C:\ProgramData\UsbKeyLogin\disabled"
+HIDE_FILE = r"C:\ProgramData\UsbKeyLogin\hide"
 
 def key_path(letter):
     return letter.strip().rstrip(":\\/").upper() + ":\\unlock.key"
 
-def blob_path(label):
-    return os.path.join(KEYS, label + ".blob")
+def account_folder(name):
+    """Folder name for an account: its user name (without DOMAIN\\), unsafe characters become _.
+    The lock screen DLL builds the same name, so keep the two in step."""
+    user = name.split("\\")[-1].strip()
+    out = re.sub(r"[^A-Za-z0-9._ -]", "_", user)
+    return "_" if out in ("", ".", "..") else out
+
+def keys_dir(folder=None):
+    if folder is None:
+        folder = account_folder(current_account())
+    return os.path.join(KEYS, folder)
+
+def blob_path(label, folder=None):
+    return os.path.join(keys_dir(folder), label + ".blob")
 
 def encrypt(key, secret):
     nonce = os.urandom(12)
@@ -23,19 +36,61 @@ def try_decrypt(key, blob):
     except Exception:
         return None
 
-def labels():
+def labels(folder=None):
+    """Names of the enrolled keys of the account being edited (or of the given folder)."""
+    if folder is None and not current_account():
+        return []
+    d = keys_dir(folder)
+    if not os.path.isdir(d):
+        return []
+    return [f[:-5] for f in sorted(os.listdir(d)) if f.endswith(".blob")]
+
+def all_folders():
     os.makedirs(KEYS, exist_ok=True)
-    return [f[:-5] for f in sorted(os.listdir(KEYS)) if f.endswith(".blob")]
+    return [f for f in sorted(os.listdir(KEYS)) if os.path.isdir(os.path.join(KEYS, f))]
 
 def find_label(key):
+    """Name of the key of the account being edited that this unlock.key opens, or None."""
     for label in labels():
         with open(blob_path(label), "rb") as f:
             if try_decrypt(key, f.read()) is not None:
                 return label
     return None
 
+def find_owner(key):
+    """(folder, label) of any account's key that this unlock.key opens, or None."""
+    for folder in all_folders():
+        for label in labels(folder):
+            with open(blob_path(label, folder), "rb") as f:
+                if try_decrypt(key, f.read()) is not None:
+                    return folder, label
+    return None
+
+def drive_note(key):
+    lab = find_label(key)
+    if lab:
+        return "   <- enrolled as '%s'" % lab
+    owner = find_owner(key)
+    if owner:
+        return "   <- enrolled for %s as '%s'" % owner
+    return "   <- has an old unlock.key"
+
+def migrate_flat():
+    """Version 1 kept every blob directly in keys\\. Move them into the chosen account's folder."""
+    if not current_account():
+        return
+    os.makedirs(KEYS, exist_ok=True)
+    flat = [f for f in os.listdir(KEYS) if f.endswith(".blob") and os.path.isfile(os.path.join(KEYS, f))]
+    if not flat:
+        return
+    dest = keys_dir()
+    os.makedirs(dest, exist_ok=True)
+    for f in flat:
+        os.replace(os.path.join(KEYS, f), os.path.join(dest, f))
+    print("Moved %d existing key(s) into the folder of %s." % (len(flat), current_account()))
+
 def ask_password():
-    p1 = getpass.getpass("Account password: ")
+    p1 = getpass.getpass("Password of %s: " % account_text())
     p2 = getpass.getpass("Again: ")
     if not p1 or p1 != p2:
         print("Passwords did not match.")
@@ -68,6 +123,26 @@ def switch_menu():
         if set_switch(False):
             print("Switched ON.")
 
+def hide_on():
+    return os.path.exists(HIDE_FILE)
+
+def hide_menu():
+    print("Master hide is " + ("ON" if hide_on() else "OFF") + " (applies to every account).")
+    print("ON: the option only shows with an enrolled drive attached and no failed sign-in.")
+    print("Insert the drive BEFORE the lock screen appears. Keep it OFF while testing.")
+    c = input("Type on or off (Enter to keep): ").strip().lower()
+    try:
+        if c == "on":
+            with open(HIDE_FILE, "w") as f:
+                f.write("on\n")
+            print("Master hide ON.")
+        elif c == "off":
+            if hide_on():
+                os.remove(HIDE_FILE)
+            print("Master hide OFF.")
+    except OSError as e:
+        print("Could not change it (%s). Run the tool as administrator." % e)
+
 def local_accounts():
     """Names of the enabled local accounts on this computer."""
     try:
@@ -87,23 +162,20 @@ def current_account():
         return ""
 
 def account_text():
-    return current_account() or "not chosen yet (the first account on the lock screen is used)"
+    return current_account() or "(no account chosen yet)"
 
 def choose_account():
     names = local_accounts()
     cur = current_account()
     print("Accounts on this computer:")
     for i, n in enumerate(names, 1):
-        print("  %d) %s%s" % (i, n, "   <- current" if n.lower() == cur.lower() else ""))
+        print("  %d) %s%s" % (i, n, "   <- currently editing" if n.lower() == cur.lower() else ""))
     print("  c) type a name yourself (for example a domain account)")
-    print("  0) no choice: use the first account on the lock screen")
-    print("Currently: " + account_text())
-    c = input("Choose a number, c, 0, or Enter to keep it: ").strip().lower()
+    print("Currently editing: " + account_text())
+    c = input("Choose a number or c (Enter to keep it): ").strip().lower()
     if not c:
         return
-    if c == "0":
-        name = ""
-    elif c == "c":
+    if c == "c":
         name = input("Account name (exactly as on the lock screen): ").strip()
         if not name:
             return
@@ -112,23 +184,17 @@ def choose_account():
     else:
         print("Nothing changed.")
         return
-    if name:
-        with open(ACCOUNT_FILE, "w", encoding="utf-8") as f:
-            f.write(name + "\n")
-        print("The lock screen tile will now sign in to: " + name)
-        print("Stored passwords must be for this account. Use option 2 if they are not.")
-    else:
-        try:
-            os.remove(ACCOUNT_FILE)
-        except OSError:
-            pass
-        print("The lock screen tile will use the first account.")
+    with open(ACCOUNT_FILE, "w", encoding="utf-8") as f:
+        f.write(name + "\n")
+    migrate_flat()
+    print("Now editing the keys of %s (%d enrolled)." % (name, len(labels())))
+    print("Enroll drives with option 1; each account keeps its own password.")
 
 def ensure_account():
-    """The stored password belongs to one account, so make the user pick it. False = cancelled."""
+    """Every key belongs to one account, so make the user pick it. False = cancelled."""
     if current_account():
         return True
-    print("No account has been chosen for the lock screen yet. Choose one now.\n")
+    print("No account has been chosen yet. Choose the account these keys are for.\n")
     choose_account()
     if current_account():
         return True
@@ -164,13 +230,22 @@ def pick_drives(action, blank="cancel", only=None):
         return []
     keys = dict(drive_keys())
     chosen = []
+    if len(letters) == 1:
+        # Only one choice: no need for the select-and-continue steps.
+        l = letters[0]
+        note = ""
+        if l in keys:
+            note = drive_note(keys[l])
+        print("\nDrive: %s%s" % (drive_description(l), note))
+        if input("Press Enter to %s it, or n to cancel: " % action).strip().lower() in ("n", "no"):
+            return []
+        return [l]
     while True:
         print("\nAttached drives:")
         for i, l in enumerate(letters, 1):
             note = ""
             if l in keys:
-                lab = find_label(keys[l])
-                note = ("   <- enrolled as '%s'" % lab) if lab else "   <- has an old unlock.key"
+                note = drive_note(keys[l])
             print("  %s %d) %s%s" % ("*" if l in chosen else " ", i, drive_description(l), note))
         c = input("Number or letter selects/unselects a drive (* = selected), a = all, "
                   "c = continue, Enter = %s: " % blank).strip()
@@ -219,6 +294,11 @@ def enroll():
             if current:
                 print("%s: already enrolled as '%s'. Skipped (revoke it first, or use option 2)." % (letter, current))
                 continue
+            owner = find_owner(existing)
+            if owner:
+                print("%s: already enrolled for %s as '%s'. Skipped (a drive belongs to one account;"
+                      " switch to that account with option 5 and revoke it there first)." % ((letter,) + owner))
+                continue
             ans = input("%s: has an unlock.key that is not enrolled (revoked or dead). Replace it? (y/n): " % letter)
             if ans.strip().lower() != "y":
                 continue
@@ -227,25 +307,18 @@ def enroll():
         return
     names = []
     for letter in todo:
-        suggestion = re.sub(r"[^A-Za-z0-9-]", "", drive_label(letter))
-        while True:
-            hint = "Enter for '%s'; " % suggestion if suggestion else ""
-            raw = input("Name for the key on %s (%sletters, digits, dashes): " % (letter, hint)).strip()
-            label = re.sub(r"[^A-Za-z0-9-]", "", raw or suggestion)
-            if not label:
-                print("Name is empty.")
-            elif os.path.exists(blob_path(label)) or label in names:
-                print("Name already used.")
-            else:
-                names.append(label)
-                break
-    print("\nThis password will be used to sign in to the account: " + account_text())
-    if input("Right account? (y = continue, n = cancel, then use option 5): ").strip().lower() != "y":
-        return
+        base = re.sub(r"[^A-Za-z0-9-]", "", drive_label(letter)) or "Drive" + letter
+        label, n = base, 2
+        while os.path.exists(blob_path(label)) or label in names:
+            label = "%s-%d" % (base, n)
+            n += 1
+        names.append(label)
+    print()
     secret = ask_password()
     if secret is None:
         return
     done = []
+    os.makedirs(keys_dir(), exist_ok=True)
     for letter, label in zip(todo, names):
         key = AESGCM.generate_key(bit_length=256)
         try:
@@ -268,14 +341,14 @@ def update_password():
         if label:
             found.append((letter, k, label))
     if not found:
-        print("No enrolled drives attached.")
+        print("No attached drive has a key enrolled for %s." % account_text())
         return
     picked = pick_drives("update", only=[x[0] for x in found])
     chosen = [x for x in found if x[0] in picked]
     if not chosen:
         print("Nothing selected.")
         return
-    print("\nThis password will be used to sign in to: " + account_text())
+    print()
     secret = ask_password()
     if secret is None:
         return
@@ -296,11 +369,38 @@ def update_password():
         print("Not updated (not attached or not chosen):", ", ".join(left))
 
 def revoke():
+    if not ensure_account():
+        return
     ls = labels()
     if not ls:
-        print("Nothing enrolled.")
+        print("Nothing enrolled for %s." % account_text())
         return
-    picked = pick_drives("revoke", "choose from the enrolled keys instead")
+    picked = []
+    attached = drives()
+    one = None
+    if len(attached) == 1:
+        try:
+            with open(key_path(attached[0]), "rb") as f:
+                one = find_label(f.read())
+        except OSError:
+            one = None
+    if one:
+        # One attached drive that is enrolled: a single question is enough.
+        print("\nDrive: %s   <- enrolled as '%s'" % (drive_description(attached[0]), one))
+        a = input("Revoke it? (Enter = yes, n = cancel, o = pick another enrolled key by name): ").strip().lower()
+        if a in ("n", "no"):
+            print("Nothing was changed.")
+            return
+        if a != "o":
+            os.remove(blob_path(one))
+            try:
+                os.remove(key_path(attached[0]))
+                print("Revoked '%s' and removed its unlock.key from %s." % (one, attached[0]))
+            except OSError:
+                print("Revoked '%s', but could not delete its unlock.key on %s." % (one, attached[0]))
+            return
+    else:
+        picked = pick_drives("revoke", "choose from the enrolled keys instead")
     if picked:
         plan = []
         for letter in picked:
@@ -313,7 +413,7 @@ def revoke():
                 continue
             label = find_label(key)
             if not label:
-                print("%s: that drive's key is not enrolled. Skipped." % letter)
+                print("%s: that drive's key is not enrolled for %s. Skipped." % (letter, account_text()))
                 continue
             plan.append((letter, label, kp))
         if not plan:
@@ -368,23 +468,29 @@ def drive_keys():
     return found
 
 def status():
-    print("Lock-screen option:", "OFF" if is_off() else "ON")
-    print("Lock screen account:", account_text())
-    print("Enrolled keys:", ", ".join(labels()) or "none")
-    found = drive_keys()
-    if not found:
-        print("No unlock.key files found on attached drives.")
-    attached = set()
-    for letter, k in found:
-        label = find_label(k)
-        if label:
-            attached.add(label)
-            print("  %s:  valid, enrolled as '%s'" % (letter, label))
+    # which attached drive opens which key
+    attached, dead = {}, []
+    for letter, k in drive_keys():
+        owner = find_owner(k)
+        if owner:
+            attached[owner] = letter
         else:
-            print("  %s:  NOT enrolled (revoked or dead key)" % letter)
-    missing = [l for l in labels() if l not in attached]
-    if missing:
-        print("Enrolled but not attached now:", ", ".join(missing))
+            dead.append(letter)
+    cur = account_folder(current_account()).lower() if current_account() else None
+    shown = False
+    for f in all_folders():
+        ls = labels(f)
+        if not ls:
+            continue
+        shown = True
+        print("\n%s%s\n" % (f, "   <- currently editing" if f.lower() == cur else ""))
+        for label in ls:
+            where = attached.get((f, label))
+            print("* %s  (%s)" % (label, "attached as %s:" % where if where else "not attached"))
+    if not shown:
+        print("\nNo keys enrolled yet.")
+    for letter in dead:
+        print("\n%s:  has an unlock.key that is NOT enrolled (revoked or dead key)" % letter)
 
 # Command line: usbkey.py on | off | toggle   (run as administrator)
 if len(sys.argv) > 1:
@@ -397,8 +503,17 @@ if len(sys.argv) > 1:
         print("Usage: usbkey.py [on | off | toggle]")
     sys.exit(0)
 
+try:
+    migrate_flat()
+except OSError as e:
+    print("Could not move the old keys (%s). Run the tool as administrator." % e)
+
 while True:
-    print("\n1) Enroll a drive\n2) Update password for an enrolled drive\n3) Revoke a key\n4) List and test\n5) Choose the account for the lock screen\n6) Master toggle, decides whether the key login option appears or not\n7) Quit")
+    print("\nCurrently editing: %s's keys" % (current_account() or "(no account chosen yet)"))
+    print("1) Enroll a drive\n2) Update password for an enrolled drive\n3) Revoke a key\n4) List and test\n5) Switch the account you are editing")
+    print("6) Master toggle, decides whether the key login option appears or not (currently %s)" % ("OFF" if is_off() else "ON"))
+    print("7) Master hide, only show the option when a key is attached (currently %s)" % ("ON" if hide_on() else "OFF"))
+    print("8) Quit")
     c = input("Choose: ").strip()
     if c == "1": enroll()
     elif c == "2": update_password()
@@ -406,4 +521,5 @@ while True:
     elif c == "4": status()
     elif c == "5": choose_account()
     elif c == "6": switch_menu()
-    elif c == "7": break
+    elif c == "7": hide_menu()
+    elif c == "8": break
