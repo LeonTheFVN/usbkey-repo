@@ -1,10 +1,12 @@
 #pragma once
 #include <windows.h>
+#include <sddl.h>
 #include <bcrypt.h>
 #include <vector>
 #include <string>
 #include <cstring>
 #pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "advapi32.lib")
 
 inline bool UsbReadFileBytes(const wchar_t* path, std::vector<BYTE>& out)
 {
@@ -88,6 +90,28 @@ inline bool UsbDecryptBlob(const std::vector<BYTE>& key, const std::vector<BYTE>
     if (hKey) BCryptDestroyKey(hKey);
     if (hAlg) BCryptCloseAlgorithmProvider(hAlg, 0);
     return ok;
+}
+
+// The lock screen names a Microsoft account like MicrosoftAccount\\someone@mail.com, but the computer
+// knows it by its local account name (for example morga). The SID is the same for both, so look the
+// local name up from it. Returns "COMPUTER\\name", or "" if the lookup fails.
+inline std::wstring UsbAccountFromSid(const wchar_t* sidText)
+{
+    std::wstring out;
+    if (!sidText) return out;
+    PSID sid = nullptr;
+    if (!ConvertStringSidToSidW(sidText, &sid)) return out;
+    wchar_t name[256] = {}, domain[256] = {};
+    DWORD cchName = 256, cchDomain = 256;
+    SID_NAME_USE use;
+    if (LookupAccountSidW(nullptr, sid, name, &cchName, domain, &cchDomain, &use))
+    {
+        out = domain;
+        if (!out.empty()) out += L"\\";
+        out += name;
+    }
+    LocalFree(sid);
+    return out;
 }
 
 // Each account has its own folder of blobs: keys\\<folder>\\*.blob. The folder name is the user

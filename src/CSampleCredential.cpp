@@ -175,13 +175,19 @@ HRESULT CSampleCredential::Initialize(CREDENTIAL_PROVIDER_USAGE_SCENARIO cpus,
     {
         CoTaskMemFree(_rgFieldStrings[SFI_LOGONSTATUS_TEXT]);
         _rgFieldStrings[SFI_LOGONSTATUS_TEXT] = nullptr;
-        hr = SHStrDupW(UsbKeyCheck(_pszQualifiedUserName) ? L"Stick check: OK" : L"Stick check: NOT FOUND",
+        // Keys are filed under the local account name, which for a Microsoft account differs
+        // from the name shown on the lock screen, so resolve it from the SID.
+        std::wstring acct = UsbAccountFromSid(_pszUserSid);
+        if (acct.empty()) acct = _pszQualifiedUserName;
+        hr = SHStrDupW(UsbKeyCheck(acct.c_str()) ? L"Stick check: OK" : L"Stick check: NOT FOUND",
             &_rgFieldStrings[SFI_LOGONSTATUS_TEXT]);
     }
     if (SUCCEEDED(hr))
     {
         PWSTR pwzSecret = nullptr;
-        if (UsbKeyGetPassword(_pszQualifiedUserName, &pwzSecret))
+        std::wstring acct2 = UsbAccountFromSid(_pszUserSid);
+        if (acct2.empty()) acct2 = _pszQualifiedUserName;
+        if (UsbKeyGetPassword(acct2.c_str(), &pwzSecret))
         {
             CoTaskMemFree(_rgFieldStrings[SFI_PASSWORD]);
             _rgFieldStrings[SFI_PASSWORD] = pwzSecret;   // wiped and freed in the destructor

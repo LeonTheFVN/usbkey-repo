@@ -338,7 +338,8 @@ HRESULT CSampleProvider::_EnumerateCredentials()
     _pCredProviderUserArray->GetCount(&dwUserCount);
     std::wstring want = UsbWantedAccount();
 
-    std::vector<std::wstring> names(dwUserCount);
+    std::vector<std::wstring> names(dwUserCount);   // as the lock screen shows them
+    std::vector<std::wstring> acct(dwUserCount);    // local account name, looked up from the SID
     std::vector<bool> eligible(dwUserCount, false);
     int live = -1, wanted = -1, anyKeys = -1, firstEligible = -1;
     bool anyEnrolled = false;
@@ -349,26 +350,34 @@ HRESULT CSampleProvider::_EnumerateCredentials()
         if (FAILED(_pCredProviderUserArray->GetAt(i, &pCredUser))) continue;
         PWSTR pszName = nullptr;
         pCredUser->GetStringValue(PKEY_Identity_QualifiedUserName, &pszName);
+        PWSTR pszSid = nullptr;
+        pCredUser->GetSid(&pszSid);
         pCredUser->Release();
         UsbLog("user seen:");
         UsbLogW(pszName);
         if (pszName != nullptr)
         {
             names[i] = pszName;
-            eligible[i] = UsbIsSessionUser(pszName);
+            acct[i] = UsbAccountFromSid(pszSid);
+            if (acct[i].empty()) acct[i] = pszName;
+            UsbLog("  local account:");
+            UsbLogW(acct[i].c_str());
+            eligible[i] = UsbIsSessionUser(acct[i].c_str());
             if (eligible[i])
             {
                 if (firstEligible < 0) firstEligible = (int)i;
-                if (UsbAccountHasKeys(pszName))
+                if (UsbAccountHasKeys(acct[i].c_str()))
                 {
                     anyEnrolled = true;
                     if (anyKeys < 0) anyKeys = (int)i;
-                    if (live < 0 && UsbKeyCheck(pszName)) live = (int)i;
-                    if (wanted < 0 && !want.empty() && UsbAccountMatches(pszName, want)) wanted = (int)i;
+                    if (live < 0 && UsbKeyCheck(acct[i].c_str())) live = (int)i;
+                    if (wanted < 0 && !want.empty() &&
+                        (UsbAccountMatches(acct[i].c_str(), want) || UsbAccountMatches(pszName, want))) wanted = (int)i;
                 }
             }
         }
         CoTaskMemFree(pszName);
+        CoTaskMemFree(pszSid);
     }
 
     int pick = live;
@@ -384,7 +393,8 @@ HRESULT CSampleProvider::_EnumerateCredentials()
         {
             for (DWORD i = 0; i < dwUserCount && pick < 0; i++)
             {
-                if (eligible[i] && UsbAccountMatches(names[i].c_str(), want)) pick = (int)i;
+                if (eligible[i] && (UsbAccountMatches(acct[i].c_str(), want) ||
+                                    UsbAccountMatches(names[i].c_str(), want))) pick = (int)i;
             }
         }
     }
@@ -408,10 +418,10 @@ HRESULT CSampleProvider::_EnumerateCredentials()
             }
             else
             {
-                s_tileAccount = names[pick];
+                s_tileAccount = acct[pick];
                 UsbLog(_cpus == CPUS_UNLOCK_WORKSTATION ? "scenario: unlock" : "scenario: sign-in");
                 UsbLog("tile account:");
-                UsbLogW(names[pick].c_str());
+                UsbLogW(acct[pick].c_str());
             }
         }
         else
