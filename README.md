@@ -123,8 +123,8 @@ Get-FileHash tools\setup_tool.py, tools\uninstall.py, tools\usbkey.py, src\regis
 
 | File | SHA-256 |
 | --- | --- |
-| `tools/setup_tool.py` | `ecddd446f50755c13d7210231b173f84a081aef2ed6be7cc348a43b8ef48257c` |
-| `tools/uninstall.py` | `cf2dfeb78ce4beb2fe333af53258a15dbc6cd050c66025c5f67f65e9498cea73` |
+| `tools/setup_tool.py` | `28d67960975e225c76d402d9dfdccc6005b6fd746e68802f7d876d7bfd198068` |
+| `tools/uninstall.py` | `721c2b033bd04db84e2d9fe7d48c97013f961949a6116aecd7c75d864532e926` |
 | `tools/usbkey.py` | `36eadd5538c6b2f7039493d38ae0ee34982a3c0e09604b1b7c6be43ca70effe2` |
 | `src/register.reg` | `4e0a52e607535adf2dcb21b803f1becc95bf50e66b3d08cad5933790b0608938` |
 | `src/Unregister.reg` | `99e574623b840689726e885b15114f76b7652d7f9d85346cc6e191968704a4b5` |
@@ -250,6 +250,9 @@ remove and waits for you to type `yes`. It then:
 - deletes `C:\ProgramData\UsbKeyLogin` (enrolled keys, log, `account.txt`, the tool copy),
 - deletes the "USB Key Tool" shortcut from the Start menu and Desktop,
 - offers to delete `unlock.key` from attached drives.
+- finally checks that nothing is left (registry, DLL, data folder, shortcuts). If all is gone it says
+  you are free to delete the repository folder, and prints its path. If something remains, or the DLL
+  waits for a restart, it says so and tells you not to delete the folder yet.
 
 Afterwards you sign in with your normal Windows password, exactly as before, and the repository
 is back to the "set up for the first time" state. It leaves Python and the `cryptography`
