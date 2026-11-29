@@ -135,44 +135,129 @@ def ensure_account():
     print("No account chosen. Nothing was changed.")
     return False
 
+def drive_description(letter):
+    """'E:  SanDisk (removable, 14.5 GB)' for the drive list."""
+    root = letter + ":\\"
+    label = ctypes.create_unicode_buffer(261)
+    ok = ctypes.windll.kernel32.GetVolumeInformationW(root, label, 261, None, None, None, None, 0)
+    name = label.value if ok and label.value else "no label"
+    total, free, avail = ctypes.c_ulonglong(0), ctypes.c_ulonglong(0), ctypes.c_ulonglong(0)
+    size = ""
+    if ctypes.windll.kernel32.GetDiskFreeSpaceExW(root, ctypes.byref(avail), ctypes.byref(total),
+                                                  ctypes.byref(free)):
+        size = ", %.1f GB" % (total.value / 1e9)
+    kind = "removable" if ctypes.windll.kernel32.GetDriveTypeW(root) == 2 else "fixed"
+    return "%s:  %s (%s%s)" % (letter, name, kind, size)
+
+def drive_label(letter):
+    """The volume name of a drive, or ''."""
+    label = ctypes.create_unicode_buffer(261)
+    ok = ctypes.windll.kernel32.GetVolumeInformationW(letter + ":\\", label, 261, None, None, None, None, 0)
+    return label.value if ok else ""
+
+def pick_drives(action, blank="cancel", only=None):
+    """Show the attached drives; the user selects one or more. Returns a list of letters ([] = cancelled).
+    only = restrict the list to these letters."""
+    letters = [l for l in drives() if only is None or l in only]
+    if not letters:
+        print("No removable or external drives are attached. Plug one in and try again.")
+        return []
+    keys = dict(drive_keys())
+    chosen = []
+    while True:
+        print("\nAttached drives:")
+        for i, l in enumerate(letters, 1):
+            note = ""
+            if l in keys:
+                lab = find_label(keys[l])
+                note = ("   <- enrolled as '%s'" % lab) if lab else "   <- has an old unlock.key"
+            print("  %s %d) %s%s" % ("*" if l in chosen else " ", i, drive_description(l), note))
+        c = input("Number or letter selects/unselects a drive (* = selected), a = all, "
+                  "c = continue, Enter = %s: " % blank).strip()
+        if not c:
+            return []
+        if c.lower() == "a" and "A" not in letters:
+            chosen = list(letters)
+            continue
+        if c.lower() in ("c", "done") and "C" not in letters:
+            if chosen:
+                return chosen
+            print("Nothing selected yet.")
+            continue
+        letter = None
+        if c.isdigit() and 1 <= int(c) <= len(letters):
+            letter = letters[int(c) - 1]
+        else:
+            cand = c.rstrip(":\\/").upper()
+            if len(cand) == 1 and cand in letters:
+                letter = cand
+        if letter is None:
+            print("That is not one of the attached drives.")
+            continue
+        if letter in chosen:
+            chosen.remove(letter)
+        else:
+            chosen.append(letter)
+
 def enroll():
     if not ensure_account():
         return
-    kp = key_path(input("Drive letter of the drive to enroll: "))
-    if os.path.exists(kp):
-        try:
-            with open(kp, "rb") as f:
-                existing = f.read()
-        except OSError:
-            print("Could not read the existing unlock.key.")
-            return
-        current = find_label(existing)
-        if current:
-            print("That drive is already enrolled as '%s'. Revoke it first, or use option 2." % current)
-            return
-        ans = input("That drive has an unlock.key that is not enrolled (revoked or dead). Replace it? (y/n): ")
-        if ans.strip().lower() != "y":
-            return
-    label = re.sub(r"[^A-Za-z0-9-]", "", input("Name for this key (letters, digits, dashes): "))
-    if not label or os.path.exists(blob_path(label)):
-        print("Name is empty or already used.")
+    picked = pick_drives("enroll")
+    if not picked:
         return
-    print("This password will be used to sign in to the account: " + account_text())
+    todo = []
+    for letter in picked:
+        kp = key_path(letter)
+        if os.path.exists(kp):
+            try:
+                with open(kp, "rb") as f:
+                    existing = f.read()
+            except OSError:
+                print("%s: could not read the existing unlock.key. Skipped." % letter)
+                continue
+            current = find_label(existing)
+            if current:
+                print("%s: already enrolled as '%s'. Skipped (revoke it first, or use option 2)." % (letter, current))
+                continue
+            ans = input("%s: has an unlock.key that is not enrolled (revoked or dead). Replace it? (y/n): " % letter)
+            if ans.strip().lower() != "y":
+                continue
+        todo.append(letter)
+    if not todo:
+        return
+    names = []
+    for letter in todo:
+        suggestion = re.sub(r"[^A-Za-z0-9-]", "", drive_label(letter))
+        while True:
+            hint = "Enter for '%s'; " % suggestion if suggestion else ""
+            raw = input("Name for the key on %s (%sletters, digits, dashes): " % (letter, hint)).strip()
+            label = re.sub(r"[^A-Za-z0-9-]", "", raw or suggestion)
+            if not label:
+                print("Name is empty.")
+            elif os.path.exists(blob_path(label)) or label in names:
+                print("Name already used.")
+            else:
+                names.append(label)
+                break
+    print("\nThis password will be used to sign in to the account: " + account_text())
     if input("Right account? (y = continue, n = cancel, then use option 5): ").strip().lower() != "y":
         return
     secret = ask_password()
     if secret is None:
         return
-    key = AESGCM.generate_key(bit_length=256)
-    try:
-        with open(kp, "wb") as f:
-            f.write(key)
-    except OSError as e:
-        print("Could not write the key to that drive (%s). Nothing was enrolled." % e)
-        return
-    with open(blob_path(label), "wb") as f:
-        f.write(encrypt(key, secret))
-    print("Enrolled as '%s'." % label)
+    done = []
+    for letter, label in zip(todo, names):
+        key = AESGCM.generate_key(bit_length=256)
+        try:
+            with open(key_path(letter), "wb") as f:
+                f.write(key)
+        except OSError as e:
+            print("%s: could not write the key to that drive (%s). Not enrolled." % (letter, e))
+            continue
+        with open(blob_path(label), "wb") as f:
+            f.write(encrypt(key, secret))
+        done.append("%s as '%s'" % (letter, label))
+    print("Enrolled: " + (", ".join(done) or "none"))
 
 def update_password():
     if not ensure_account():
@@ -185,17 +270,12 @@ def update_password():
     if not found:
         print("No enrolled drives attached.")
         return
-    for letter, _, label in found:
-        print("  %s:  %s" % (letter, label))
-    c = input("Update all of these (a), or type one drive letter: ").strip()
-    if c.lower() == "a":
-        chosen = found
-    else:
-        chosen = [x for x in found if x[0] == c.rstrip(":\\/").upper()]
+    picked = pick_drives("update", only=[x[0] for x in found])
+    chosen = [x for x in found if x[0] in picked]
     if not chosen:
         print("Nothing selected.")
         return
-    print("This password will be used to sign in to: " + account_text())
+    print("\nThis password will be used to sign in to: " + account_text())
     secret = ask_password()
     if secret is None:
         return
@@ -220,25 +300,37 @@ def revoke():
     if not ls:
         print("Nothing enrolled.")
         return
-    d = input("Drive letter of the key to revoke (Enter to choose from a list): ").strip()
-    if d:
-        kp = key_path(d)
-        try:
-            with open(kp, "rb") as f:
-                key = f.read()
-        except OSError:
-            print("No unlock.key on that drive.")
+    picked = pick_drives("revoke", "choose from the enrolled keys instead")
+    if picked:
+        plan = []
+        for letter in picked:
+            kp = key_path(letter)
+            try:
+                with open(kp, "rb") as f:
+                    key = f.read()
+            except OSError:
+                print("%s: no unlock.key on that drive. Skipped." % letter)
+                continue
+            label = find_label(key)
+            if not label:
+                print("%s: that drive's key is not enrolled. Skipped." % letter)
+                continue
+            plan.append((letter, label, kp))
+        if not plan:
             return
-        label = find_label(key)
-        if not label:
-            print("That drive's key is not enrolled.")
+        print("\nThese keys will be revoked:")
+        for letter, label, _ in plan:
+            print("  %s  '%s'" % (letter, label))
+        if input("Revoke them? (y/n): ").strip().lower() != "y":
+            print("Nothing was changed.")
             return
-        os.remove(blob_path(label))
-        try:
-            os.remove(kp)
-            print("Revoked '%s' and removed its unlock.key from the drive." % label)
-        except OSError:
-            print("Revoked '%s', but could not delete its unlock.key." % label)
+        for letter, label, kp in plan:
+            os.remove(blob_path(label))
+            try:
+                os.remove(kp)
+                print("Revoked '%s' and removed its unlock.key from %s." % (label, letter))
+            except OSError:
+                print("Revoked '%s', but could not delete its unlock.key on %s." % (label, letter))
         return
     for i, l in enumerate(ls, 1):
         print(" ", i, l)
@@ -246,6 +338,7 @@ def revoke():
     if c.isdigit() and 1 <= int(c) <= len(ls):
         os.remove(blob_path(ls[int(c) - 1]))
         print("Revoked. That key no longer works. Option 1 can replace its unlock.key.")
+
 def drives():
     """Letters of removable/fixed drives, never the Windows drive."""
     out = []
